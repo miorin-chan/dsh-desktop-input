@@ -15,10 +15,10 @@ Choose this directory under **Plugins → Add plugin** in DSH Desktop.
 1. Click the keyboard icon in the macOS menu bar.
    Both windows follow your system language.
 2. Choose **Join acronyms** for the selection or the whole draft.
-   Click a change to undo or restore it.
+   Open **Changes** and choose an edit to undo or restore it.
 3. Press Enter to replace the selected text in the test field.
-   Shift+Enter starts a line.
-   After insertion or a change of position, click **Use current selection** in the test window to rearm insertion.
+   Shift+Enter starts a line. After inserting, moving the cursor or reopening the windows,
+   click **Use current selection** in the test field window before inserting again.
 
 Closing either window hides both and keeps the draft in memory.
 Disabling **Desktop input** or quitting DSH discards it.
@@ -26,6 +26,6 @@ If the helper stops, re-enable the plugin.
 Other apps and platforms are outside this prototype.
 
 Run `npm test` and `npm run check` with DSH development environment variables available.
-On Mac the tests briefly create a menu bar icon and exercise a hidden WebKit window.
+On Mac the tests briefly create a menu bar icon and exercise standard AppKit controls in hidden windows.
 
 [Project documentation](docs/README.md)
