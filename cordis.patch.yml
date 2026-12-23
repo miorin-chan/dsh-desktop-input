@@ -1,0 +1,4 @@
+# The Host owns the native helper, independent of browser sessions.
+- insert:
+    - id: dsh-desktop-input
+      name: '@miorin/dsh-desktop-input'

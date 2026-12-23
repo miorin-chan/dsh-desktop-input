@@ -1,0 +1,66 @@
+{
+  "name": "@miorin/dsh-desktop-input",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Try a floating editor on Mac.",
+  "type": "module",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "macos",
+    "desktop",
+    "input"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "bin/desktop-input",
+    "bin/panel.js",
+    "docs/assets",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "AGENTS.md",
+    "AGENTS.local.md",
+    "docs/README.md",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
+    "README.zh.md",
+    "DESIGN.md"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "platforms": ["darwin"],
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "build": "npm run build:tools && node scripts/build.mjs && node scripts/platform.mjs",
+    "build:tools": "tsc -p tsconfig.tools.json",
+    "prepare": "npm run build 1>&2",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run build && npm run test:unit --",
+    "test:unit": "node --test",
+    "check": "npm run build:tools && npm run typecheck && node scripts/build.mjs --check && node scripts/platform.mjs --check && node scripts/sync-types.mjs --check && npm run test:unit"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.4",
+    "@miorin/cs-ai-acronyms": "link:../../packages/cs-ai-acronyms",
+    "@miorin/dsh-voice-dictation": "link:../../packages/dsh-voice-dictation",
+    "@miorin/text-morphisms": "link:../../packages/text-morphisms",
+    "@types/node": "22.20.5",
+    "esbuild": "0.28.2",
+    "typescript": "5.7.3"
+  }
+}

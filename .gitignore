@@ -1,0 +1,8 @@
+/node_modules/
+/index.js
+/bin/
+/lib/
+/scripts/build.mjs
+/scripts/platform.mjs
+/scripts/sync-types.mjs
+*.tgz
