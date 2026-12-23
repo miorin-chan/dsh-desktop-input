@@ -67,15 +67,17 @@ and link to the home of detailed guidance.
 
 Establish motivation and context before machinery, and explain which question each mechanism answers.
 Introduce concepts before relying on them, and let information density rise gradually.
-Explain specialized terms at first use with source-level intuition or a concrete example.
+Use technical terminology where it adds precision,
+and explain specialized terms at first use with source-level intuition or a concrete example.
 
-Connect paragraphs with reasoning that explains the next step,
-using connectives that state the actual logical relationship.
+Connect paragraphs with reasoning that explains the next step, especially before technical detail increases.
+Use connectives that state the actual logical relationship.
 Use direct subjects and verbs, and name concrete operations.
 Prefer positive explanations; keep negation that clarifies a live alternative, formal exclusion,
 or implementation limit.
 
-Give each paragraph one overarching point, and split it when its question changes.
+Give each paragraph one overarching point, developed through motivation, mechanism, evidence, or consequence;
+split the paragraph when its question changes.
 Use lists or tables for independent inventories,
 and parallel construction where it clarifies a comparison, enumeration, or invariant.
 Let paragraph and sentence lengths follow the argument,
