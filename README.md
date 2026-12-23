@@ -13,12 +13,13 @@ Build those first. Run `pnpm install --frozen-lockfile` and `npm run build` here
 Choose this directory under **Plugins → Add plugin** in DSH Desktop.
 
 1. Click the keyboard icon in the macOS menu bar.
-   Both windows follow your system language.
+   The floating editor follows the DSH chat layout and uses your Mac’s language and light or dark appearance.
+   Open **+** to paste text, check keyboard shortcuts or close the windows.
 2. Choose **Join acronyms** for the selection or the whole draft.
    Open **Changes** and choose an edit to undo or restore it.
-3. Press Enter to replace the selected text in the test field.
+3. Click the blue arrow or press Enter to replace the selected text in the test field.
    Shift+Enter starts a line. After inserting, moving the cursor or reopening the windows,
-   click **Use current selection** in the test field window before inserting again.
+   choose **Use current selection** in the test field or from the menu next to the arrow before inserting again.
 
 Closing either window hides both and keeps the draft in memory.
 Disabling **Desktop input** or quitting DSH discards it.
@@ -26,6 +27,6 @@ If the helper stops, re-enable the plugin.
 Other apps and platforms are outside this prototype.
 
 Run `npm test` and `npm run check` with DSH development environment variables available.
-On Mac the tests briefly create a menu bar icon and exercise standard AppKit controls in hidden windows.
+On Mac the tests briefly create a menu bar icon and exercise the AppKit editor in hidden windows.
 
 [Project documentation](docs/README.md)

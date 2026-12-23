@@ -12,7 +12,12 @@ DSH Host 通过 `profileContext.name` 识别桌面配置，在 macOS 上用 Cord
 Host 异常消失时，辅助进程也会因读到 EOF 退出。
 
 当前 DSH 公开的会话输入接口没有直接导出可独立挂载的完整输入栏。
-`native/macos/` 使用 `NSTextView` 管理草稿、组词、选区和撤销，使用 `NSButton` 和 `NSPopUpButton` 处理确认与逐项审阅。
+源码中的 `native/macos/Composer.swift` 依据 DSH 会话输入栏和主题包的默认值绘制卡片与按钮。
+圆角为 28 点，正文为 14 点、行高 24 点，工具栏按钮高 32 点。
+深浅色由 AppKit 决定，不读取 DSH 个人主题设置。
+草稿向上扩展，接收框向下扩展，达到高度上限后在各自的编辑区内滚动。
+
+窗口控制器使用 `NSTextView` 管理草稿、组词、选区和撤销，使用 `NSButton` 和 `NSMenu` 处理确认与逐项审阅。
 首次打开时选中示例位置，插入、接收框变化或关窗后需要明确重选。
 确认动作同步完成，每次选位只能用一次。
 
