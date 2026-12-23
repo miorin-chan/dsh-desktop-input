@@ -18,19 +18,24 @@ func fail(_ reason: String) -> Never {
     case ("x", false): action = #selector(NSText.cut(_:))
     case ("z", false): action = Selector(("undo:"))
     case ("z", true): action = Selector(("redo:"))
-    case ("w", false): action = #selector(NSWindow.performClose(_:))
+    case ("w", false): event.window?.close(); return true
     default: return false
     }
     return NSApp.sendAction(action, to: nil, from: nil)
 }
 
 final class ReceiverWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+    override func cancelOperation(_ sender: Any?) { close() }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         super.performKeyEquivalent(with: event) || edit(event)
     }
 }
 
 final class InputPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { close() }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         super.performKeyEquivalent(with: event) || edit(event)
     }
@@ -63,6 +68,7 @@ final class DraftView: NSTextView {
 }
 
 struct Labels: Decodable {
+    let more, paste, close, target, placeholder: String
     let title, receiver, select, draft, sample, merge, insert, changes, review: String
     let ready, inserted, stale, unchanged: String
 }
@@ -99,12 +105,15 @@ struct Review: Decodable {
     let labels: Labels
     let receiver = NSTextView(frame: .zero)
     let draft = DraftView(frame: .zero)
-    let target = ReceiverWindow(contentRect: NSMakeRect(0, 0, 560, 160), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    let panel = InputPanel(contentRect: NSMakeRect(0, 0, 560, 188), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    let merge = NSButton()
-    let changes = NSPopUpButton(frame: .zero, pullsDown: true)
-    let insert = NSButton()
+    let target = ReceiverWindow(contentRect: NSMakeRect(0, 0, 560, 100), styleMask: [.borderless, .closable], backing: .buffered, defer: false)
+    let panel = InputPanel(contentRect: NSMakeRect(0, 0, 560, 100), styleMask: [.borderless, .closable], backing: .buffered, defer: false)
+    let merge = ToolButton(.tool, symbol: "arrow.right.and.line.vertical.and.arrow.left")
+    let changes = ToolButton(.menu, symbol: "arrow.uturn.backward")
+    let insert = ToolButton(.primary, symbol: "arrow.up")
+    let location = ToolButton(.destination, symbol: "rectangle.and.pencil.and.ellipsis")
     let status = NSTextField(wrappingLabelWithString: "")
+    private var composer: Composer { panel.contentView as! Composer }
+    private var field: Composer { target.contentView as! Composer }
     private var item: NSStatusItem?
     private var applying = false
     private var firstOpen = true
@@ -124,60 +133,57 @@ struct Review: Decodable {
         draft.setAccessibilityLabel(labels.draft)
         receiver.setAccessibilityLabel(labels.receiver)
         draft.confirm = { [weak self] in self?.commit() }
-        let bind = NSButton(title: labels.select, target: self, action: #selector(bindTarget))
-        merge.title = labels.merge
-        merge.target = self
-        merge.action = #selector(joinAcronyms)
-        insert.title = labels.insert
-        insert.target = self
-        insert.action = #selector(commit)
-        changes.toolTip = labels.review
-        changes.autoenablesItems = false
-        status.font = .preferredFont(forTextStyle: .footnote)
-        status.textColor = .secondaryLabelColor
-        layout(target, editor: receiver, controls: [bind, NSView()])
-        layout(panel, editor: draft, controls: [merge, changes, NSView(), insert], hint: status)
+        let bind = ToolButton(.tool, symbol: "scope")
+        let close = ToolButton(.add, symbol: "xmark")
+        let more = ToolButton(.add, symbol: "plus")
+        more.label(labels.more)
+        bind.label(labels.select)
+        close.label(labels.close)
+        merge.label(labels.merge)
+        insert.label(labels.insert, help: "\(labels.insert) · \(labels.ready)")
+        location.label(labels.target, help: labels.receiver)
+        for (button, action) in [(more, #selector(menu(_:))), (location, #selector(menu(_:))),
+                                 (changes, #selector(menu(_:))), (bind, #selector(bindTarget)),
+                                 (merge, #selector(joinAcronyms)), (insert, #selector(commit)), (close, #selector(hide))] {
+            button.target = self
+            button.action = action
+        }
+        more.menu = NSMenu()
+        more.menu?.addItem(withTitle: labels.paste, action: #selector(pasteDraft), keyEquivalent: "v").target = self
+        more.menu?.addItem(withTitle: labels.ready, action: nil, keyEquivalent: "").isEnabled = false
+        more.menu?.addItem(.separator())
+        more.menu?.addItem(withTitle: labels.close, action: #selector(hide), keyEquivalent: "w").target = self
+        location.menu = NSMenu()
+        location.menu?.addItem(withTitle: labels.select, action: #selector(bindTarget), keyEquivalent: "").target = self
+        changes.menu = NSMenu()
+        changes.isHidden = true
+        status.isHidden = true
+        _ = Composer(window: target, editor: receiver, prompt: labels.target, left: [bind], right: [close])
+        _ = Composer(window: panel, editor: draft, prompt: labels.placeholder, left: [more, merge, changes],
+                     right: [location, insert], notice: status)
+        target.delegate = self
+        panel.delegate = self
+        draft.delegate = self
+        receiver.delegate = self
         sync()
     }
 
-    private func layout(_ window: NSWindow, editor: NSTextView, controls: [NSView], hint: NSTextField? = nil) {
-        window.delegate = self
-        window.isReleasedWhenClosed = false
-        window.initialFirstResponder = editor
-        let content = window.contentView!
-        let scroll = NSScrollView(frame: content.bounds)
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-        editor.frame = NSRect(origin: .zero, size: scroll.contentSize)
-        editor.isVerticallyResizable = true
-        editor.autoresizingMask = [.width]
-        editor.textContainer?.widthTracksTextView = true
-        editor.textContainerInset = NSSize(width: 6, height: 8)
-        editor.font = .preferredFont(forTextStyle: .body)
-        editor.isRichText = false
-        editor.allowsUndo = true
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticSpellingCorrectionEnabled = false
-        editor.delegate = self
-        scroll.documentView = editor
-        let row = NSStackView(views: controls)
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.detachesHiddenViews = true
-        let stack = NSStackView(views: [scroll, row] + (hint.map { [$0] } ?? []))
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14),
-            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor),
-        ])
-        hint?.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    @objc private func menu(_ button: ToolButton) {
+        button.menu?.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+    }
+
+    @objc private func pasteDraft() {
+        panel.makeFirstResponder(draft)
+        draft.pasteAsPlainText(nil)
+    }
+
+    @objc private func hide() { panel.close() }
+
+    private func notify(_ message: String = "") {
+        status.stringValue = message
+        status.isHidden = message.isEmpty
+        location.label(destination == nil ? labels.select : labels.target, help: labels.receiver)
+        composer.refresh()
     }
 
     func start() {
@@ -191,14 +197,16 @@ struct Review: Decodable {
         FileHandle.standardOutput.write(Data("READY\n".utf8))
     }
 
+    func position(in screen: NSRect) {
+        let x = screen.midX - panel.frame.width / 2
+        let gap: CGFloat = 12
+        let bottom = min(screen.maxY - panel.frame.height, screen.midY + (target.frame.height + gap - panel.frame.height) / 2)
+        panel.setFrameOrigin(NSPoint(x: x, y: bottom))
+        target.setFrameTopLeftPoint(NSPoint(x: x, y: bottom - gap))
+    }
+
     @objc func open() {
-        if !target.isVisible {
-            let screen = (target.screen ?? NSScreen.main)?.visibleFrame ?? target.frame
-            let top = screen.midY + (target.frame.height + panel.frame.height + 12) / 2
-            let origin = NSPoint(x: screen.midX - target.frame.width / 2, y: min(top, screen.maxY))
-            panel.setFrameTopLeftPoint(origin)
-            target.setFrameTopLeftPoint(NSPoint(x: origin.x, y: panel.frame.minY - 12))
-        }
+        if !target.isVisible, let screen = (target.screen ?? NSScreen.main)?.visibleFrame { position(in: screen) }
         NSApp.activate(ignoringOtherApps: true)
         target.makeKeyAndOrderFront(nil)
         focusDraft()
@@ -208,6 +216,12 @@ struct Review: Decodable {
         invalidate()
         panel.orderOut(nil)
         target.orderOut(nil)
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard panel.frame.intersects(target.frame), let screen = panel.screen?.visibleFrame,
+              target.screen == panel.screen else { return }
+        position(in: screen)
     }
 
     // Reopening the panel never silently authorizes a new insertion.
@@ -226,19 +240,19 @@ struct Review: Decodable {
         firstOpen = false
         guard !receiver.hasMarkedText() else { invalidate(); return }
         destination = receiver.selectedRange()
-        status.stringValue = labels.ready
+        notify()
         update()
     }
 
     private func invalidate() {
         guard destination != nil else { return }
         destination = nil
-        status.stringValue = "\(labels.stale) · \(labels.select)"
+        notify(labels.stale)
         update()
     }
 
     func textDidChange(_ notification: Notification) {
-        if notification.object as? NSTextView === receiver { invalidate() }
+        if notification.object as? NSTextView === receiver { invalidate(); field.refresh() }
         else if !applying { sync() }
     }
 
@@ -255,8 +269,8 @@ struct Review: Decodable {
     }
 
     private func sync() {
-        if destination != nil { status.stringValue = labels.ready }
-        if draft.hasMarkedText() { update(); return }
+        if destination != nil && !status.isHidden { notify() }
+        if draft.hasMarkedText() { update(); composer.refresh(); return }
         show(rules.read("sync", [draft.string]))
     }
 
@@ -265,7 +279,7 @@ struct Review: Decodable {
         let selection = draft.selectedRange()
         let range = selection.length > 0 ? selection : NSRange(location: 0, length: draft.string.utf16.count)
         let result: Review = rules.read("merge", [draft.string, range.location, range.length])
-        if destination != nil { status.stringValue = result.replacement == nil ? labels.unchanged : labels.ready }
+        if destination != nil { notify(result.replacement == nil ? labels.unchanged : "") }
         show(result)
     }
 
@@ -284,8 +298,8 @@ struct Review: Decodable {
             panel.makeFirstResponder(draft)
             applying = false
         }
-        changes.removeAllItems()
-        changes.addItem(withTitle: "\(labels.changes) (\(review.edits.count))")
+        changes.menu?.removeAllItems()
+        changes.label("\(labels.changes) \(review.edits.count)", help: labels.review)
         for edit in review.edits {
             let item = NSMenuItem(title: edit.title, action: #selector(toggle(_:)), keyEquivalent: "")
             item.target = self
@@ -293,6 +307,7 @@ struct Review: Decodable {
             changes.menu?.addItem(item)
         }
         changes.isHidden = review.edits.isEmpty
+        composer.refresh()
         update()
     }
 
@@ -302,7 +317,7 @@ struct Review: Decodable {
         guard receiver.selectedRange() == range, !receiver.hasMarkedText() else { invalidate(); return }
         destination = nil
         receiver.insertText(draft.string, replacementRange: range)
-        status.stringValue = "\(labels.inserted) · \(labels.select)"
+        notify(labels.inserted)
         update()
         if target.isVisible { target.makeKeyAndOrderFront(nil); target.makeFirstResponder(receiver) }
     }

@@ -9,6 +9,8 @@ extension DesktopInput {
     }
 
     func exercise() {
+        guard panel.canBecomeKey, target.canBecomeKey, !panel.styleMask.contains(.titled)
+        else { fail("Floating window chrome or focus") }
         receiver.string = "前🌱原文后"
         receiver.setSelectedRange(NSRange(location: 3, length: 2))
         focusDraft()
@@ -23,12 +25,12 @@ extension DesktopInput {
         draft.string = "🌿打开 D S H 的 A P I。\n后 A P I"
         draft.setSelectedRange((draft.string as NSString).range(of: "打开 D S H 的 A P I。"))
         merge.performClick(nil)
-        guard draft.string == "🌿打开 DSH 的 API。\n后 A P I", changes.numberOfItems == 3 else { fail("Selection failed") }
+        guard draft.string == "🌿打开 DSH 的 API。\n后 A P I", changes.menu?.numberOfItems == 2 else { fail("Selection failed") }
         draft.insertText("项目", replacementRange: (draft.string as NSString).range(of: "DSH"))
-        guard changes.numberOfItems == 2, !changes.isHidden else { fail("Lost manual edits") }
-        changes.menu?.performActionForItem(at: 1)
+        guard changes.menu?.numberOfItems == 1, !changes.isHidden else { fail("Lost manual edits") }
+        changes.menu?.performActionForItem(at: 0)
         guard draft.string == "🌿打开 项目 的 A P I。\n后 A P I" else { fail("Review failed") }
-        changes.menu?.performActionForItem(at: 1)
+        changes.menu?.performActionForItem(at: 0)
         guard draft.string == "🌿打开 项目 的 API。\n后 A P I" else { fail("Redo failed") }
 
         draft.setSelectedRange(NSRange(location: 0, length: 0))
@@ -60,5 +62,21 @@ extension DesktopInput {
         bindTarget()
         insert.performClick(nil)
         guard receiver.string == kept + expected else { fail("Rebinding failed") }
+
+        guard let screen = NSScreen.main?.visibleFrame else { fail("Missing screen") }
+        position(in: screen)
+        location.menu?.performActionForItem(at: 0)
+        draft.insertText("", replacementRange: NSRange(location: 0, length: draft.string.utf16.count))
+        guard !insert.isEnabled, panel.frame.height == 100, status.isHidden else { fail("Empty draft did not collapse") }
+        let lines = Array(repeating: "First line\nSecond line", count: 12).joined(separator: "\n")
+        draft.insertText(lines, replacementRange: draft.selectedRange())
+        guard panel.frame.height == 400, insert.isEnabled else { fail("Long draft did not reach the scroll limit") }
+        insert.performClick(nil)
+        guard receiver.string.contains(lines), !status.isHidden, target.frame.height > 100,
+              !panel.frame.intersects(target.frame) else { fail("Long insertion obscured the receiver") }
+        let small = NSRect(x: screen.minX, y: screen.minY, width: 600, height: 700)
+        position(in: small)
+        guard small.contains(panel.frame), small.contains(target.frame), panel.frame.minY >= target.frame.maxY + 12
+        else { fail("Stacked windows do not fit a short display") }
     }
 }
