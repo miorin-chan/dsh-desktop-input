@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import type { Logger } from '@deepseek-ai/cordis'
 
-/** Keep the Host responsive while WebKit loads. The stdin pipe is also the parent's lifetime signal. */
+/** Keep the Host responsive while AppKit starts. The stdin pipe is also the parent's lifetime signal. */
 export function startHelper(executable: string, args: string[], log: Pick<Logger, 'info' | 'warn'>,
   startupMs = 15_000, shutdownMs = 1_500) {
   const child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'ignore'] })

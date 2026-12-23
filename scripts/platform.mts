@@ -9,7 +9,7 @@ const check = process.argv.includes('--check')
 const bin = join(root, 'bin')
 const panel = join(bin, 'panel.js')
 const bundle = await build({
-  entryPoints: [join(root, 'src/panel/index.ts')], format: 'iife', platform: 'browser',
+  entryPoints: [join(root, 'src/panel/index.ts')], format: 'iife', platform: 'neutral', mainFields: ['module', 'main'],
   bundle: true, target: 'safari17', write: false,
 })
 const code = bundle.outputFiles[0].text

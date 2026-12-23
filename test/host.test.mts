@@ -51,7 +51,7 @@ test('Web profile loads without owning a desktop process', async t => {
   assert.deepEqual(entry.fiber.getEffects(), [])
 })
 
-test('WebKit edits and confirms only the bound sample selection', { skip: !mac }, () => {
+test('AppKit edits and confirms only the bound sample selection', { skip: !mac }, () => {
   const output = execFileSync(join(root, 'bin/desktop-input'), [join(root, 'bin/panel.js'), '--self-test'],
     { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' })
   assert.equal(output.trim(), 'PASS')
