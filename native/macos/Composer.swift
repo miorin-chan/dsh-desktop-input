@@ -24,7 +24,6 @@ import WebKit
 
 final class ReceiverView: NSView {
     let text = NSTextView(frame: .zero)
-    let bind = NSButton()
     let close = NSButton()
     let label = NSTextField(labelWithString: "")
     override var mouseDownCanMoveWindow: Bool { true }
@@ -51,15 +50,10 @@ final class ReceiverView: NSView {
         label.textColor = .secondaryLabelColor
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        bind.font = .systemFont(ofSize: 13, weight: .medium)
-        bind.image = NSImage(systemSymbolName: "scope", accessibilityDescription: nil)
-        bind.imagePosition = .imageLeading
-        bind.isBordered = false
-        bind.contentTintColor = .labelColor
         close.isBordered = false
         close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
         close.imagePosition = .imageOnly
-        let bar = NSStackView(views: [label, NSView(), bind, close])
+        let bar = NSStackView(views: [label, NSView(), close])
         bar.spacing = 12
         for view in [scroll, bar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false

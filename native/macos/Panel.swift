@@ -48,7 +48,8 @@ final class InputPanel: NSPanel {
     private var capturing = false
     private var confirmation: NSAlert?
     private var item: NSStatusItem?
-    private var resumeCaret: NSRange?
+    private var inserting = false
+    private var hasDraft = false
     private(set) var generation = 0
     private(set) var destination: NSRange?
     private var active = false
@@ -74,8 +75,6 @@ final class InputPanel: NSPanel {
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.initialFirstResponder = web
-        field.bind.target = self
-        field.bind.action = #selector(bindTarget)
         field.close.target = self
         field.close.action = #selector(hide)
         receiver.delegate = self
@@ -94,49 +93,48 @@ final class InputPanel: NSPanel {
     func signal(_ type: String, _ value: Any = false) {
         web.callAsyncJavaScript("window.desktopInput.signal(type,value)", arguments: ["type": type, "value": value], in: nil, in: .page, completionHandler: nil)
     }
-    private func announce(_ state: String) {
+    // The destination is always this one test field. Track the caret locally and
+    // pass only a revision to WebKit so a delayed insertion cannot follow a move.
+    private func trackSelection(force: Bool = false) {
+        guard active, !inserting else { return }
+        let range = receiver.hasMarkedText() ? nil : receiver.selectedRange()
+        guard force || range != destination else { return }
         generation += 1
-        field.bind.isHidden = state == "bound"
-        signal("binding", ["generation": generation, "state": state])
+        destination = range
+        signal("binding", range == nil ? 0 : generation)
     }
-    private func invalidate() {
-        resumeCaret = nil
-        guard destination != nil else { return }
-        destination = nil
-        announce("stale")
-    }
-    func textDidChange(_ notification: Notification) { invalidate() }
-    func textViewDidChangeSelection(_ notification: Notification) { invalidate() }
-    @objc func bindTarget() {
-        guard active, !receiver.hasMarkedText() else { invalidate(); return }
-        destination = receiver.selectedRange()
-        announce("bound")
+    func textDidChange(_ notification: Notification) { trackSelection(force: true) }
+    func textViewDidChangeSelection(_ notification: Notification) { trackSelection() }
+    func windowDidBecomeKey(_ notification: Notification) { trackSelection() }
+    func textView(_ textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard textView === receiver, command == #selector(NSResponder.insertNewline(_:)),
+              active, hasDraft, !receiver.hasMarkedText() else { return false }
+        if let event = NSApp.currentEvent, event.type == .keyDown {
+            guard event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty else { return false }
+            if event.isARepeat { return true }
+        }
+        trackSelection()
         focus()
+        signal("submit", generation)
+        return true
     }
     @discardableResult func commit(_ text: String, generation expected: Int) -> Bool {
-        guard active, generation == expected, let range = destination,
+        guard active, !inserting, generation == expected, let range = destination,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        guard !receiver.hasMarkedText(), receiver.selectedRange() == range else { invalidate(); return false }
+        guard !receiver.hasMarkedText(), receiver.selectedRange() == range else { trackSelection(); return false }
         let count = (receiver.string as NSString).length
-        destination = nil
+        inserting = true
+        defer { inserting = false; trackSelection(force: true) }
         receiver.breakUndoCoalescing()
         receiver.insertText(text, replacementRange: range)
         receiver.breakUndoCoalescing()
         let inserted = NSRange(location: range.location, length: text.utf16.count)
         let result = receiver.string as NSString
-        guard result.length == count - range.length + inserted.length, result.substring(with: inserted) == text else {
-            announce("stale")
-            return false
-        }
+        guard result.length == count - range.length + inserted.length, result.substring(with: inserted) == text else { return false }
         let caret = NSRange(location: NSMaxRange(inserted), length: 0)
         receiver.setSelectedRange(caret)
         receiver.scrollRangeToVisible(caret)
         revealTarget()
-        // Renew the one-use binding only at the caret produced by this exact insertion.
-        if receiver.selectedRange() == caret && !receiver.hasMarkedText() {
-            destination = caret
-            announce("bound")
-        } else { announce("stale") }
         return true
     }
     private func revealTarget() {
@@ -179,17 +177,20 @@ final class InputPanel: NSPanel {
         }
         active = true
         if test == nil { NSApp.activate(ignoringOtherApps: true) }
-        if generation == 0 || resumeCaret == receiver.selectedRange() { bindTarget() } else { focus() }
-        if !receiver.string.isEmpty || destination == nil { revealTarget() }
+        let range = receiver.selectedRange()
+        if range.length > 0 && !receiver.hasMarkedText() {
+            receiver.setSelectedRange(NSRange(location: NSMaxRange(range), length: 0))
+        }
+        trackSelection(force: true)
+        focus()
+        if !receiver.string.isEmpty { revealTarget() }
     }
     @objc private func hide() { panel.close() }
     func windowWillClose(_ notification: Notification) {
         active = false
         discard()
         pipe.clear()
-        let previous = destination
-        invalidate()
-        resumeCaret = previous?.length == 0 ? previous : nil
+        destination = nil
         signal("hide")
         if target.parent === panel { panel.removeChildWindow(target) }
         panel.orderOut(nil)
@@ -273,7 +274,6 @@ final class InputPanel: NSPanel {
         target.title = params["receiver"] as? String ?? "DSH"
         field.label.stringValue = target.title
         receiver.setAccessibilityLabel(target.title)
-        field.bind.title = params["select"] as? String ?? ""
         field.close.setAccessibilityLabel(params["close"] as? String)
         if let test { Task { await test.run(self) }; return }
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -296,9 +296,9 @@ final class InputPanel: NSPanel {
         case "size": if let height = params["height"] as? Double { resize(height) }
         case "discard": if key == token { discard() }
         case "cancel": pipe.cancel(id)
+        case "draft": hasDraft = params["present"] as? Bool == true
         case _ where !active: reply(nil, "cancelled"); return
         case "close": hide()
-        case "bind": bindTarget()
         case "drag": if let event = NSApp.currentEvent, event.type == .leftMouseDown { panel.performDrag(with: event) }
         case "insert":
             guard let generation = params["generation"] as? Int, let text = params["text"] as? String else { reply(false, nil); return }

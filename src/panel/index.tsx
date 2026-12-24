@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPassageRefinement, insertTranscript, type DraftRange, type DictationAction } from '@miorin/dsh-voice-dictation'
-import { labels as t, listen, locale, native, runtime, type Binding } from './bridge.js'
-import { CaptureRow, Plus, Target, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
+import { labels as t, listen, locale, native, runtime } from './bridge.js'
+import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
 import { localPlan } from './local.js'
 import css from './panel.css'
 
@@ -15,8 +15,8 @@ function Composer() {
   const marking = useRef(false)
   const replacing = useRef(false)
   const [draft, setDraft] = useState('')
-  const [binding, bind] = useState<Binding>()
-  const [feedback, hint] = useState('')
+  const [generation, setGeneration] = useState(0)
+  const [note, hint] = useState('')
   const [manual, setManual] = useState<DictationAction>()
   const [composing, setComposing] = useState(false)
   const [sending, setSending] = useState(false)
@@ -66,9 +66,8 @@ function Composer() {
   const action = state.phase === 'idle' ? state.action : undefined
   const localActive = !!manual && !action && !voice.expanded
   const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy'
-  const bound = binding?.state === 'bound'
-  const canInsert = bound && !busy && !composing && !sending && !!draft.trim()
-  const note = binding?.state === 'stale' ? t.stale : feedback
+  const present = !!draft.trim()
+  const canInsert = generation > 0 && !busy && !composing && !sending && present
   const compact = !wrapped && !voice.expanded && !note && !manual?.review && !action?.review
 
   useLayoutEffect(() => {
@@ -107,7 +106,7 @@ function Composer() {
   useLayoutEffect(() => {
     const observer = new ResizeObserver(() => void native('size', { height: card.current!.offsetHeight }))
     observer.observe(card.current!)
-    listen(next => { bind(next); hint('') }, () => {
+    listen(setGeneration, () => {
       const active = current.current
       active.cancel()
       active.clearAction()
@@ -116,9 +115,10 @@ function Composer() {
     }, () => {
       if (current.current.state.phase === 'recording') current.current.cancel()
     })
-    void native('ready', { title: t.title, receiver: t.receiver, select: t.select, close: t.close })
+    void native('ready', { title: t.title, receiver: t.receiver, close: t.close })
     return () => observer.disconnect()
   }, [local])
+  useLayoutEffect(() => { void native('draft', { present }) }, [present])
 
   function merge() {
     if (marking.current || busy || !read().trim()) return
@@ -136,11 +136,11 @@ function Composer() {
     if (command === 'sample' && !read()) replace(t.sample, { start: 0, end: 0 })
   }
   async function submit() {
-    if (!canInsert || submitting.current || marking.current || !binding || read() !== draft) return
+    if (!canInsert || submitting.current || marking.current || read() !== draft) return
     submitting.current = true
     setSending(true)
     try {
-      const applied = await native<boolean>('insert', { text: draft, generation: binding.generation })
+      const applied = await native<boolean>('insert', { text: draft, generation })
       if (!applied || marking.current || read() !== draft) return
       current.current.clearAction()
       local.clear()
@@ -195,18 +195,13 @@ function Composer() {
     <div className="tools">
       {voice.expanded ? state.phase === 'recording' ? <CaptureRow voice={voice} /> : <VoiceActivity voice={voice} /> : <>
         <button className="round" aria-label={t.more} title={t.more} data-action="more" onMouseDown={e => e.preventDefault()} onClick={more}><Plus size={18} /></button>
-        {!bound && binding &&
-        <button className="target" title={t.select} aria-label={t.select} data-action="bind"
-          onMouseDown={e => e.preventDefault()} onClick={() => void native('bind')}>
-          <Target size={16} /><span>{t.select}</span>
-        </button>}
         <div className="space" />
         <div className="activity">
           <VoiceTrigger voice={localActive ? { ...voice, state: { phase: 'idle', action: manual },
             toggleEdit: local.toggle, review: local.review, apply: local.apply } : voice} />
         </div>
       </>}
-      <button className="round send" aria-label={t.insert} title={`${t.insert} · ${t.ready}`} data-action="insert"
+      <button className="round send" aria-label={t.insert} title={`${t.insert} · ${t.ready}`} data-action="insert" data-generation={generation}
         onMouseDown={e => e.preventDefault()} disabled={!canInsert} onClick={submit}><Up size={16} /></button>
     </div>
   </main>

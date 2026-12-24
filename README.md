@@ -29,8 +29,8 @@ Choose this directory under **Plugins → Add plugin** in DSH Desktop.
    In review, click a highlight to undo or restore one change.
    Use the curved arrow for the passage and the checkmark to finish.
 4. Open **+** to paste, try a sample, join acronyms or open the test field.
-   Choose **Use current selection** if you move the cursor or edit the test field,
-   or if you reopen the editor with text selected for replacement.
+   With a draft ready, click a position or select text in the test field and press Enter to insert or replace.
+   Reopening the editor collapses any previous selection to its end.
 
 Dictation uses your DSH speech provider and language.
 Allow microphone access on first use. Cloud recognition asks you to confirm the service before recording.

@@ -13,7 +13,6 @@ function icon(path: string, filled = false) {
 }
 export const Plus = icon('M3.5 10h13M10 3.5v13')
 export const Up = icon('M9.45 2.15a.8.8 0 0 1 1.1 0l7 7-.9.9-6-6V18h-1.3V4.05l-6 6-.9-.9z', true)
-export const Target = icon('M2 4h16v12H2zM5 8h.1m3.2 0h.1m3.2 0h.1m3.2 0h.1M7 12h6')
 
 const ui: VoicePrimitives = {
   Button: ({ size, style, ...props }) => <button {...props} style={style} />,

@@ -149,17 +149,21 @@ import WebKit
             guard input.receiver.string == "打开 DSH 的 API。下一句。", input.destination != nil else { fail("Continuous input duplicated or lost text") }
             try await act("set('留稿')")
             let original = input.receiver.selectedRange()
+            let beforeMove = input.generation
             input.receiver.setSelectedRange(NSRange(location: 0, length: 0))
             input.receiver.setSelectedRange(original)
-            try await expect("q('[data-action=insert]').disabled && q('[data-action=bind]')")
-            try await act("enter({})")
+            guard !input.commit("stale", generation: beforeMove) else { fail("Accepted stale insertion") }
             try await expect("area.value === '留稿'")
-            guard input.destination == nil else { fail("Reused a stale selection") }
             input.receiver.string = "前🌱原文后"
             input.receiver.setSelectedRange(NSRange(location: 3, length: 2))
-            try await act("click('bind')")
-            try await act("enter({})")
+            try await expect("!q('[data-action=bind]') && q('[data-action=insert]').dataset.generation === '\(input.generation)'")
+            guard input.textView(input.receiver, doCommandBy: #selector(NSResponder.insertNewline(_:))) else { fail("Return in receiver") }
+            try await expect("area.value === ''")
             guard input.receiver.string == "前🌱留稿后" else { fail("Wrong insertion") }
+            input.receiver.setSelectedRange(NSRange(location: 3, length: 0))
+            try await act("set('中间')")
+            try await act("enter({})")
+            guard input.receiver.string == "前🌱中间留稿后" else { fail("Did not follow the caret") }
             try await act("set('📝 请打开 D S H 的 A P I 文档，再检查 U R L。'); area.setSelectionRange(3,area.value.indexOf('，'))")
             try await expect("q('[data-voice-action=selection]')")
             try await act("click('more')")
@@ -228,14 +232,12 @@ import WebKit
             // NSWindow.close() can skip its delegate. Exercise the delegate directly.
             input.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: input.panel))
             input.open()
-            try await expect("area.value === '保留草稿' && q('[data-action=insert]').disabled")
+            try await expect("area.value === '保留草稿' && !q('[data-action=insert]').disabled")
             input.receiver.setSelectedRange(NSRange(location: 0, length: 1))
-            input.bindTarget()
-            try await expect("!q('[data-action=bind]')")
             input.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: input.panel))
             input.open()
-            try await expect("q('[data-action=bind]') && q('[data-action=insert]').disabled")
-            guard input.destination == nil else { fail("Reopened with destructive selection") }
+            try await expect("!q('[data-action=bind]') && !q('[data-action=insert]').disabled")
+            guard input.destination == NSRange(location: 1, length: 0) else { fail("Reopened with destructive selection") }
             print("PASS")
             exit(0)
         } catch { fail("Editor self-test: \(error)") }

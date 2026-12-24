@@ -87,12 +87,16 @@ runtime.setRefinementPlan(async (_, signal) => {
   }
 })
 
-export type Binding = { generation: number; state: 'bound' | 'stale' }
-export function listen(binding: (value: Binding) => void, hide: () => void, blur: () => void) {
+export function listen(binding: (value: number) => void, hide: () => void, blur: () => void) {
   window.desktopInput = { signal(type, value) {
     const data = value as { token: number; level: number }
     switch (type) {
-      case 'binding': binding(value as Binding); break
+      case 'binding': binding(value as number); break
+      case 'submit': {
+        const button = document.querySelector<HTMLButtonElement>('[data-action=insert]')
+        if (button && button.dataset.generation === String(value)) button.click()
+        break
+      }
       case 'hide': hide(); break
       case 'blur': blur(); break
       case 'focus': document.querySelector('textarea')?.focus(); break

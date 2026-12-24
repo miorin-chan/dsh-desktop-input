@@ -67,17 +67,12 @@ button:hover:not(:disabled), button[aria-pressed=true], button[data-voice-action
 button:active:not(:disabled) { opacity: .7; }
 :focus-visible:not(textarea) { outline: 2px solid var(--blue); outline-offset: 1px; }
 .round { width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--dsw-specific-selector); }
-.target { display: flex; align-items: center; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 500; padding-inline: 6px 4px; }
-button.target { color: var(--blue); }
-.target span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.target svg { flex: none; }
 .send { color: #fff; background: var(--blue); transition: background-color .1s; }
 .send:hover:not(:disabled) { background: light-dark(#7aaaff, #4176e6); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); animation: pulse 1.3s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
-@container (width <= 560px) { .tools { gap: 8px; } .target { max-width: calc(100% - 226px); } }
-@container (width <= 400px) { .target span { display: none; } }
+@container (width <= 560px) { .tools { gap: 8px; } }
 /* An independent window has no space above its first line. Reserve space below
    the edit for the shared review popover, without moving the underlying text. */
 [popover][role=tooltip] { bottom: clamp(6px, 8vh, 40px) !important; max-height: calc(100vh - 44px); overflow: auto; pointer-events: auto !important; }
