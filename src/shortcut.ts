@@ -1,5 +1,6 @@
 export const DICTATION_SHORTCUT = 'Dictation'
-export const DEFAULT_SHORTCUTS = [DICTATION_SHORTCUT, 'Control+Option+Space'] as const
+export const DEFAULT_SHORTCUTS = ['Control+Option+Space'] as const
+export const DEFAULT_DICTATION_SHORTCUTS = [DICTATION_SHORTCUT] as const
 export const MAX_SHORTCUTS = 16
 
 export type ShortcutModifier = 'Control' | 'Option' | 'Shift' | 'Command'
@@ -43,14 +44,30 @@ export function parseShortcut(spec: string): ParsedShortcut | null {
   return { kind: 'chord', modifiers: parts as ShortcutModifier[], key }
 }
 
-export function normalizeShortcuts(list?: readonly string[]): string[] {
-  if (list === undefined) return [...DEFAULT_SHORTCUTS]
+export function normalizeShortcuts(
+  list?: readonly string[],
+  fallback: readonly string[] = DEFAULT_SHORTCUTS,
+): string[] {
+  if (list === undefined) return [...fallback]
   return [...new Set(list.filter(item => typeof item === 'string' && SHORTCUT_PATTERN.test(item)))].slice(0, MAX_SHORTCUTS)
 }
 
-export function areDefaultShortcuts(list: readonly string[]): boolean {
-  const norm = normalizeShortcuts(list)
-  return norm.length === DEFAULT_SHORTCUTS.length && norm.every((item, i) => item === DEFAULT_SHORTCUTS[i])
+export function normalizeShortcutPair(
+  shortcuts?: readonly string[],
+  dictationShortcuts?: readonly string[],
+): { shortcuts: string[]; dictationShortcuts: string[] } {
+  const toggle = normalizeShortcuts(shortcuts, DEFAULT_SHORTCUTS)
+  const used = new Set(toggle)
+  const dictation = normalizeShortcuts(dictationShortcuts, DEFAULT_DICTATION_SHORTCUTS).filter(item => !used.has(item))
+  return { shortcuts: toggle, dictationShortcuts: dictation }
+}
+
+export function areDefaultShortcuts(
+  list: readonly string[],
+  expected: readonly string[] = DEFAULT_SHORTCUTS,
+): boolean {
+  const norm = normalizeShortcuts(list, [])
+  return norm.length === expected.length && norm.every((item, i) => item === expected[i])
 }
 
 export function shortcutKeycaps(spec: string): readonly string[] | 'dictation' {

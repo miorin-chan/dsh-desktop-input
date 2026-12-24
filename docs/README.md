@@ -16,26 +16,36 @@ WebKit 管理草稿、选区、输入法和编辑撤销。面板为共享控件�
 界面语言通过 Host 观察 DSH `settings` 中的 `locale.preference` 及 `settings/document-updated` 事件，
 经管道推送给辅助进程，同步更新浮窗文案、语音控件提示与菜单栏标题及工具提示。
 DSH 未设置语言时回退到 macOS `Locale.preferredLanguages` 和英文；已设置但不属于插件支持的八种语言时回退为英文。
-Host 通过 `Config.shortcuts`（默认 `['Dictation', 'Control+Option+Space']`，
-`volatile()`）与 `Config.autoDictate`（默认 `true`，`volatile()`）提供唤起快捷键和「打开时默认语音输入」开关，
+Host 通过 `Config.shortcuts`（唤起快捷键，默认 `['Control+Option+Space']`，
+`volatile()`）、`Config.dictationShortcuts`（录音快捷键，默认 `['Dictation']`，
+`volatile()`）与 `Config.autoDictate`（默认 `false`，`volatile()`）提供两组互斥快捷键和「打开时默认语音输入」开关，
 Client 在 `plugins.bundle.config` 详情页渲染对应设置项（并调用 `settings.configure({ auto: false })` 禁用自动表单）。
-在详情页录入快捷键时会调用可选的 `shortcuts.recording(true/false)` 暂缓宿主快捷键拦截。
-配置变更经 `loader/volatile-update` 实时推送 `shortcuts` 和 `autoDictate` 事件给辅助进程，无需重启或丢弃草稿。
-唤起浮窗时原生端发送 `open` 事件（仅在普通目标、`unsupported` 或 `permission` 时置 `canDictate: true`，
-`protected`、`uncertain`、`changed` 与写入失败恢复不触发自动听写）；
-面板仅在草稿为空且静默预检 `catalog` 确认识别器就绪时自动启动听写，并在关闭、输入或组词开始时使进行中的预检失效。
+在详情页录入快捷键时会调用可选的 `shortcuts.recording(true/false)` 暂缓宿主快捷键拦截，
+跨组录入同一按键时会自动从另一组移除。
+配置变更经 `loader/volatile-update` 实时推送 `shortcuts`（`{ toggle, dictation }`）和 `autoDictate` 事件给辅助进程，
+无需重启或丢弃草稿。
+唤起浮窗时原生端发送 `open` 事件（附带 `canDictate` 与 `forceDictate`）：
+菜单栏与唤起快捷键置 `forceDictate: false`（仅在普通目标、`unsupported` 或 `permission` 时置 `canDictate: true`，
+由 `autoDictate` 与空草稿决定是否静默预检 `catalog` 并自动开始听写）；
+录音快捷键在无待核对上屏警告且未聚焦/受保护时直接响系统提示音而不弹窗，
+成功捕获目标时置 `forceDictate: true` 直接收起选区到末尾并开始录音。
+面板已打开时，菜单栏图标仍直接收起窗口，唤起与录音快捷键改为发送 `shortcut`（`'toggle'` / `'dictation'`）信号：
+`'toggle'` 在空草稿时直接关闭，有草稿时直接上屏关闭，
+录音/转写/润色中则置位 `pendingClose` 等落盘后自动上屏关闭（无法上屏、冲突或错误时经 `beep` 提示并保留浮窗）；
+`'dictation'` 会解除 `pendingClose`，在录音中停录落稿，在空闲或提示态下开始下一段录音。
+开始编辑、`Esc` 与 `⇧⌘D` 同样解除 `pendingClose`。
 本地「合并缩写」调用 `@miorin/text-morphisms` 和内置缩写表，使用同一套对照控件。
 浮窗最宽 872 点，默认单行及空草稿听写高 50 点。
 折行、带草稿听写和审阅时向上展开，不改变已有正文宽度，正文达到 336 点后在编辑区内滚动。
 
 ## 唤起与上屏
 
-默认全局快捷键为苹果听写键（F5，虚拟键码 `176` / `0xB0`）和 ⌃⌥Space，与菜单栏键盘图标共用同一浮窗。
-原生端 `native/macos/Shortcut.swift` 采用按需双后端：
-普通组合键及 `F1`–`F20` 仅使用 Carbon `RegisterEventHotKey` / `UnregisterEventHotKey`，
-无需事件监听或辅助功能权限；仅在已配置 `Dictation` 且 `AXIsProcessTrusted()` 为真时，
+默认唤起快捷键为 ⌃⌥Space，默认录音快捷键为苹果听写键（F5，虚拟键码 `176` / `0xB0`），菜单栏键盘图标保持纯开/关入口。
+原生端 `native/macos/Shortcut.swift` 采用按需双后端并保留角色（`toggle` / `dictation`，
+同键冲突时 `toggle` 优先）：普通组合键及 `F1`–`F20` 仅使用 Carbon `RegisterEventHotKey` / `UnregisterEventHotKey`，
+无需事件监听或辅助功能权限；仅在任一组配置了 `Dictation` 且 `AXIsProcessTrusted()` 为真时，
 才安装只监听 `keyDown` / `keyUp` 的主动 `CGEventTap`（`.cgSessionEventTap` + `.defaultTap`），
-吞掉裸按的键码 `176`（忽略系统自动附带的 `.maskSecondaryFn` 与 `.maskAlphaShift`）并异步触发浮窗，
+吞掉裸按的键码 `176`（忽略系统自动附带的 `.maskSecondaryFn` 与 `.maskAlphaShift`）并异步携带角色触发浮窗，
 避免弹出系统听写提示或触发超时禁用。
 插件通过 `com.apple.accessibility.api` 通知与应用切换回调在权限变更后自动启用或卸载拦截器。
 未授权、快捷键被占用或列表为空时，仍可使用菜单栏图标。

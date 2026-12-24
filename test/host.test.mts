@@ -80,7 +80,7 @@ test('desktop disable, re-enable and shutdown each join the native process', { s
     return pids[0]
   }
   const first = await ready()
-  await entry.update({ config: { shortcuts: ['Option+Space'], autoDictate: false } })
+  await entry.update({ config: { shortcuts: ['Option+Space'], dictationShortcuts: ['F13'], autoDictate: true } })
   process.kill(first, 0)
   assert.equal(events.filter(([message]) => message === 'Native input ready (pid %d)').length, 0)
   await entry.update({ disabled: true })

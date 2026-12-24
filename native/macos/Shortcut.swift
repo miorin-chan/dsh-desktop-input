@@ -72,6 +72,15 @@ enum ShortcutSpec: Equatable, Hashable {
     }
 }
 
+enum ShortcutRole: String, Equatable {
+    case toggle, dictation
+}
+
+struct ShortcutBinding: Equatable {
+    let spec: ShortcutSpec
+    let role: ShortcutRole
+}
+
 enum TapDecision: Equatable {
     case passThrough
     case swallow(trigger: Bool)
@@ -86,21 +95,38 @@ enum TapDecision: Equatable {
     private static let dictationKeyCode: Int64 = 176
     private static let trustNotification = NSNotification.Name("com.apple.accessibility.api")
 
-    private let show: @MainActor () -> Void
+    private let trigger: @MainActor (ShortcutRole) -> Void
     private let onChange: @MainActor () -> Void
-    private var specs: [ShortcutSpec] = []
-    private var hotKeys: [UInt32: EventHotKeyRef] = [:]
+    private var bindings: [ShortcutBinding] = []
+    private var hotKeys: [UInt32: (ref: EventHotKeyRef, role: ShortcutRole)] = [:]
     private var registeredChordLabels = Set<String>()
     private var handler: EventHandlerRef?
     private var nextHotKeyId: UInt32 = 1
+    private var dictationKeyRole: ShortcutRole?
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
     private var trustObserver: NSObjectProtocol?
     private(set) var activeLabels: [String] = []
 
-    init(_ show: @escaping @MainActor () -> Void, onChange: @escaping @MainActor () -> Void = {}) {
-        self.show = show
+    init(_ trigger: @escaping @MainActor (ShortcutRole) -> Void, onChange: @escaping @MainActor () -> Void = {}) {
+        self.trigger = trigger
         self.onChange = onChange
+    }
+
+    static func resolveBindings(toggle rawToggle: [String], dictation rawDictation: [String]) -> [ShortcutBinding] {
+        var seen = Set<ShortcutSpec>()
+        var result: [ShortcutBinding] = []
+        for raw in rawToggle {
+            if let spec = ShortcutSpec.parse(raw), seen.insert(spec).inserted {
+                result.append(ShortcutBinding(spec: spec, role: .toggle))
+            }
+        }
+        for raw in rawDictation {
+            if let spec = ShortcutSpec.parse(raw), seen.insert(spec).inserted {
+                result.append(ShortcutBinding(spec: spec, role: .dictation))
+            }
+        }
+        return result
     }
 
     static func classifyDictationEvent(type: CGEventType, keyCode: Int64, flags: CGEventFlags, autorepeat: Int64) -> TapDecision {
@@ -110,31 +136,31 @@ enum TapDecision: Equatable {
         return .swallow(trigger: type == .keyDown && autorepeat == 0)
     }
 
-    func update(_ rawList: [String]) {
-        var seen = Set<ShortcutSpec>()
-        let next = rawList.compactMap(ShortcutSpec.parse).filter { seen.insert($0).inserted }
-        guard next != specs else { refreshPermissions(); return }
-        specs = next
+    func update(toggle rawToggle: [String], dictation rawDictation: [String]) {
+        let next = Self.resolveBindings(toggle: rawToggle, dictation: rawDictation)
+        guard next != bindings else { refreshPermissions(); return }
+        bindings = next
         unregisterChords()
         registeredChordLabels.removeAll()
-        let chords = specs.compactMap { spec -> (UInt32, UInt32, String)? in
-            guard case .chord(let keyCode, let modifiers, let label) = spec else { return nil }
-            return (keyCode, modifiers, label)
+        let chords = bindings.compactMap { binding -> (UInt32, UInt32, String, ShortcutRole)? in
+            guard case .chord(let keyCode, let modifiers, let label) = binding.spec else { return nil }
+            return (keyCode, modifiers, label, binding.role)
         }
         if !chords.isEmpty && ensureHandler() {
             let target = GetApplicationEventTarget()
-            for (keyCode, modifiers, label) in chords {
+            for (keyCode, modifiers, label, role) in chords {
                 let id = nextHotKeyId
                 nextHotKeyId &+= 1
                 var ref: EventHotKeyRef?
                 if RegisterEventHotKey(keyCode, modifiers,
                     EventHotKeyID(signature: Self.signature, id: id), target, 0, &ref) == noErr, let ref {
-                    hotKeys[id] = ref
+                    hotKeys[id] = (ref, role)
                     registeredChordLabels.insert(label)
                 }
             }
         }
-        if specs.contains(.dictation) { installTrustObserver() } else { removeTrustObserver() }
+        dictationKeyRole = bindings.first(where: { $0.spec == .dictation })?.role
+        if dictationKeyRole != nil { installTrustObserver() } else { removeTrustObserver() }
         syncTap(notify: true)
     }
 
@@ -143,14 +169,14 @@ enum TapDecision: Equatable {
     }
 
     private func syncTap(notify: Bool) {
-        if specs.contains(.dictation) && AXIsProcessTrusted() {
+        if dictationKeyRole != nil && AXIsProcessTrusted() {
             installTap()
         } else {
             uninstallTap()
         }
-        let next = specs.compactMap { spec -> String? in
-            switch spec {
-            case .dictation: tap != nil ? spec.label : nil
+        let next = bindings.compactMap { binding -> String? in
+            switch binding.spec {
+            case .dictation: tap != nil ? binding.spec.label : nil
             case .chord(_, _, let label): registeredChordLabels.contains(label) ? label : nil
             }
         }
@@ -171,15 +197,15 @@ enum TapDecision: Equatable {
                   key.signature == InputShortcut.signature else { return OSStatus(eventNotHandledErr) }
             let shortcut = Unmanaged<InputShortcut>.fromOpaque(context).takeUnretainedValue()
             return MainActor.assumeIsolated {
-                guard shortcut.hotKeys[key.id] != nil else { return OSStatus(eventNotHandledErr) }
-                shortcut.show()
+                guard let entry = shortcut.hotKeys[key.id] else { return OSStatus(eventNotHandledErr) }
+                shortcut.trigger(entry.role)
                 return noErr
             }
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler) == noErr
     }
 
     private func unregisterChords() {
-        for ref in hotKeys.values { UnregisterEventHotKey(ref) }
+        for entry in hotKeys.values { UnregisterEventHotKey(entry.ref) }
         hotKeys.removeAll()
         if let handler {
             RemoveEventHandler(handler)
@@ -226,7 +252,13 @@ enum TapDecision: Equatable {
             case .passThrough:
                 return Unmanaged.passUnretained(event)
             case .swallow(let trigger):
-                if trigger { DispatchQueue.main.async { MainActor.assumeIsolated { owner.show() } } }
+                if trigger {
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            if let role = owner.dictationKeyRole { owner.trigger(role) }
+                        }
+                    }
+                }
                 return nil
             }
         }

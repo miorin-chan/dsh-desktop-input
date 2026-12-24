@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   areDefaultShortcuts,
+  DEFAULT_DICTATION_SHORTCUTS,
   DEFAULT_SHORTCUTS,
   DICTATION_SHORTCUT,
   MAX_SHORTCUTS,
+  normalizeShortcutPair,
   normalizeShortcuts,
   parseShortcut,
   recordShortcutKeyDown,
@@ -28,15 +30,28 @@ test('parseShortcut accepts valid canonical bindings and rejects invalid forms',
   }
 })
 
-test('normalizeShortcuts preserves empty arrays, deduplicates, drops invalid entries, and caps length', () => {
-  assert.deepEqual(normalizeShortcuts(undefined), [...DEFAULT_SHORTCUTS])
+test('normalizeShortcuts and normalizeShortcutPair enforce defaults, deduplication, and mutual exclusion', () => {
+  assert.deepEqual(DEFAULT_SHORTCUTS, ['Control+Option+Space'])
+  assert.deepEqual(DEFAULT_DICTATION_SHORTCUTS, ['Dictation'])
+  assert.deepEqual(normalizeShortcuts(undefined), ['Control+Option+Space'])
+  assert.deepEqual(normalizeShortcuts(undefined, DEFAULT_DICTATION_SHORTCUTS), ['Dictation'])
   assert.deepEqual(normalizeShortcuts([]), [])
   assert.deepEqual(normalizeShortcuts(['Option+Space', 'bad', 'Option+Space', 'Dictation', 'Shift+A']), ['Option+Space', 'Dictation'])
   const many = Array.from({ length: 20 }, (_, i) => `F${i + 1}`)
   assert.equal(normalizeShortcuts(many).length, MAX_SHORTCUTS)
-  assert.equal(areDefaultShortcuts([...DEFAULT_SHORTCUTS]), true)
+  assert.deepEqual(normalizeShortcutPair(undefined, undefined), {
+    shortcuts: ['Control+Option+Space'],
+    dictationShortcuts: ['Dictation'],
+  })
+  assert.deepEqual(normalizeShortcutPair(['Option+Space', 'Dictation'], ['Dictation', 'F13', 'Option+Space']), {
+    shortcuts: ['Option+Space', 'Dictation'],
+    dictationShortcuts: ['F13'],
+  })
+  assert.equal(areDefaultShortcuts(['Control+Option+Space']), true)
+  assert.equal(areDefaultShortcuts(['Dictation'], DEFAULT_DICTATION_SHORTCUTS), true)
   assert.equal(areDefaultShortcuts(['Control+Option+Space', 'Dictation']), false)
   assert.equal(areDefaultShortcuts(['Option+Space']), false)
+  assert.equal(areDefaultShortcuts(['F13'], DEFAULT_DICTATION_SHORTCUTS), false)
 })
 
 test('shortcutKeycaps formats Dictation and chords with Mac symbols', () => {

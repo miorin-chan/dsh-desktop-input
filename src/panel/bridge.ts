@@ -22,7 +22,7 @@ function fallbackLanguages() {
 }
 
 let activeLanguage: Language = resolveLanguage(window.inputLocale, fallbackLanguages())
-let autoDictate = window.inputAutoDictate ?? true
+let autoDictate = window.inputAutoDictate ?? false
 export const currentLanguage = (): Language => activeLanguage
 export const currentLabels = (): Labels => labelsFor(activeLanguage)
 export const currentAutoDictate = (): boolean => autoDictate
@@ -124,7 +124,8 @@ export function listen(
   hide: () => void,
   blur: () => void,
   onLocale: (language: Language) => void,
-  onOpen: (canDictate: boolean) => void,
+  onOpen: (options: { canDictate: boolean; forceDictate: boolean }) => void,
+  onShortcut: (role: 'toggle' | 'dictation') => void,
 ) {
   window.desktopInput = { signal(type, value) {
     const data = value as { token: number; level: number }
@@ -133,9 +134,14 @@ export function listen(
       case 'hide': hide(); break
       case 'blur': blur(); break
       case 'focus': document.querySelector('textarea')?.focus(); break
-      case 'open':
+      case 'open': {
         document.querySelector('textarea')?.focus()
-        onOpen((value as { canDictate?: boolean } | null)?.canDictate === true)
+        const opts = value as { canDictate?: boolean; forceDictate?: boolean } | null
+        onOpen({ canDictate: opts?.canDictate === true, forceDictate: opts?.forceDictate === true })
+        break
+      }
+      case 'shortcut':
+        if (value === 'toggle' || value === 'dictation') onShortcut(value)
         break
       case 'autoDictate':
         if (typeof value === 'boolean') autoDictate = value

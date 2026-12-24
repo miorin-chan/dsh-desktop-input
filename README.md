@@ -2,8 +2,9 @@
 
 [简体中文](README.zh.md)
 
-Place the cursor in a Mac app and press **Dictation (F5)** or **⌃⌥Space** to open the DSH floating editor.
-Type or dictate, review the draft and press Enter to insert it at the original cursor position.
+Place the cursor in a Mac app and press **⌃⌥Space** to open the DSH floating editor,
+or press **Dictation (F5)** to open straight into recording.
+Type or dictate, review the draft and press Enter or **⌃⌥Space** again to insert it at the original cursor position.
 The plugin writes to supported text fields.
 It never sends messages or installs or switches input sources.
 
@@ -21,12 +22,13 @@ Typing and local acronym merging work without a microphone or a model.
 ## Insert or replace text
 
 1. Click where you want to insert text or select the text to replace in a local app.
-   Press **Dictation (F5)** or **⌃⌥Space** (Control + Option + Space).
-   You can add, remove, or record custom global shortcuts on the plugin detail page (menu bar icon stays available
-   when empty or taken).
+   Press **⌃⌥Space** (toggle shortcut) to open the editor, or press **Dictation (F5)** (dictation shortcut)
+   to open straight into recording.
+   You can add, remove, or record custom shortcuts in each mutually exclusive group
+   on the plugin detail page (the menu bar icon stays available when empty or taken).
 2. Type or paste into the floating editor. Use Shift+Enter for a new line.
    Open **+** to try a sample or join acronyms locally.
-3. Press Enter or click the blue arrow.
+3. Press Enter, click the blue arrow, or press **⌃⌥Space** again.
    After a successful insertion the editor closes and focus returns to the app.
    Press Esc while editing to hide the editor and keep the draft.
 
@@ -40,8 +42,17 @@ If the helper stops, re-enable the plugin.
 
 ## Dictation and refinement
 
-By default, opening an empty floating editor automatically starts dictation when a speech provider is ready.
-You can turn off **Start voice input on open** on the plugin detail page at any time without losing your draft.
+Pressing **Dictation (F5)** (or any custom dictation shortcut) opens straight into recording
+when an editable field is focused, regardless of the toggle below; when no editable field is focused
+or the target is protected, it plays a system alert sound without opening the editor.
+Press it again in the editor to stop recording into the draft, press again to append another segment,
+and press Enter or **⌃⌥Space** to insert.
+
+**Start voice input on open** is off by default. When enabled, opening an empty floating editor via **⌃⌥Space**
+or the menu bar icon automatically starts dictation if a speech provider is ready.
+Pressing **⌃⌥Space** again finishes any active recording (and automatic refinement) or inserts the draft before closing;
+if insertion cannot complete or there is a conflict or error, it plays an alert sound and keeps the editor open.
+Toggling this setting never restarts the editor or discards your draft.
 Existing drafts, protected targets, uncertain insertion warnings, and unready speech providers stay in typing mode.
 Cloud recognition still asks for confirmation before accessing the microphone.
 

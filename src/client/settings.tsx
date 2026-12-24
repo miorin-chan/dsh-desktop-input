@@ -12,8 +12,8 @@ import {
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Preferences } from '../host'
 import {
-  areDefaultShortcuts, DEFAULT_SHORTCUTS, DICTATION_SHORTCUT, MAX_SHORTCUTS,
-  normalizeShortcuts, recordShortcutKeyDown, shortcutKeycaps,
+  areDefaultShortcuts, DEFAULT_DICTATION_SHORTCUTS, DEFAULT_SHORTCUTS, DICTATION_SHORTCUT,
+  MAX_SHORTCUTS, normalizeShortcutPair, recordShortcutKeyDown, shortcutKeycaps,
 } from '../shortcut'
 import type { NS } from './labels'
 
@@ -49,45 +49,88 @@ ${S} .dsh-di-recording {
 
 export interface SettingsInjected {
   readonly writeShortcuts: (shortcuts: string[]) => Promise<boolean>
+  readonly writeDictationShortcuts: (shortcuts: string[]) => Promise<boolean>
   readonly writeAutoDictate: (autoDictate: boolean) => Promise<boolean>
   readonly setRecording?: (active: boolean) => void
   readonly hooks: { readonly preferences: ConfigForm<Preferences> }
 }
 
 type SettingsProps = PropsRuntime<typeof SETTINGS> & PropsLocale<typeof NS> & InjectFace<SettingsInjected>
+type ShortcutTarget = 'shortcuts' | 'dictationShortcuts'
 
-/** Plugin page settings for global invocation shortcuts and automatic dictation on open. */
-export function Settings({ view, t, writeShortcuts, writeAutoDictate, setRecording, usePreferences }: SettingsProps) {
+/** Plugin page settings for toggle shortcuts, dictation shortcuts, and automatic dictation on open. */
+export function Settings({
+  view, t, writeShortcuts, writeDictationShortcuts, writeAutoDictate, setRecording, usePreferences,
+}: SettingsProps) {
   const { status, writable, value } = usePreferences((form: ConfigFormSnapshot<Preferences>) => form)
-  const saveShortcuts = useKnobSave(writeShortcuts)
+  const shortcutsOk = useRef(false)
+  const dictationOk = useRef(false)
+  const saveShortcuts = useKnobSave(async (next: string[]) => {
+    shortcutsOk.current = false
+    shortcutsOk.current = await writeShortcuts(next)
+    return shortcutsOk.current
+  })
+  const saveDictation = useKnobSave(async (next: string[]) => {
+    dictationOk.current = false
+    dictationOk.current = await writeDictationShortcuts(next)
+    return dictationOk.current
+  })
   const saveAuto = useKnobSave(writeAutoDictate)
   const shortcutsDescription = useId()
+  const dictationDescription = useId()
   const autoDescription = useId()
-  const [recording, setRecordingState] = useState(false)
-  const [needModifier, setNeedModifier] = useState(false)
+  const [recordingTarget, setRecordingTarget] = useState<ShortcutTarget | null>(null)
+  const [needModifierTarget, setNeedModifierTarget] = useState<ShortcutTarget | null>(null)
 
-  const shortcutsSaving = saveShortcuts.pending !== undefined
+  const shortcutsSaving = saveShortcuts.pending !== undefined || saveDictation.pending !== undefined
   const autoSaving = saveAuto.pending !== undefined
   const baseDisabled = status !== 'ready' || !writable
   const shortcutsDisabled = baseDisabled || shortcutsSaving
   const autoDisabled = baseDisabled || autoSaving
-  const shortcuts = saveShortcuts.pending ?? normalizeShortcuts(value?.shortcuts)
-  const checked = saveAuto.pending ?? (value?.autoDictate ?? true)
+  const { shortcuts, dictationShortcuts } = normalizeShortcutPair(
+    saveShortcuts.pending ?? value?.shortcuts,
+    saveDictation.pending ?? value?.dictationShortcuts,
+  )
+  const checked = saveAuto.pending ?? (value?.autoDictate ?? false)
 
-  const latestRef = useRef({ shortcuts, commit: saveShortcuts.commit, setRecording })
-  latestRef.current = { shortcuts, commit: saveShortcuts.commit, setRecording }
+  const commitGroup = async (target: ShortcutTarget, next: string[]) => {
+    setRecordingTarget(null)
+    setNeedModifierTarget(null)
+    if (target === 'shortcuts') {
+      if (dictationShortcuts.some(item => next.includes(item))) {
+        dictationOk.current = false
+        await saveDictation.commit(dictationShortcuts.filter(item => !next.includes(item)))
+        if (!dictationOk.current) return
+      }
+      await saveShortcuts.commit(next)
+    } else {
+      if (shortcuts.some(item => next.includes(item))) {
+        shortcutsOk.current = false
+        await saveShortcuts.commit(shortcuts.filter(item => !next.includes(item)))
+        if (!shortcutsOk.current) return
+      }
+      await saveDictation.commit(next)
+    }
+  }
+
+  const latestRef = useRef({
+    shortcuts, dictationShortcuts, recordingTarget, commitGroup, setRecording,
+  })
+  latestRef.current = {
+    shortcuts, dictationShortcuts, recordingTarget, commitGroup, setRecording,
+  }
 
   const stopRecording = () => {
-    setRecordingState(false)
-    setNeedModifier(false)
+    setRecordingTarget(null)
+    setNeedModifierTarget(null)
   }
 
   useEffect(() => {
-    if (shortcutsDisabled && recording) stopRecording()
-  }, [shortcutsDisabled, recording])
+    if (shortcutsDisabled && recordingTarget !== null) stopRecording()
+  }, [shortcutsDisabled, recordingTarget])
 
   useEffect(() => {
-    if (!recording) return
+    if (recordingTarget === null) return
     latestRef.current.setRecording?.(true)
     const onKeyDown = (event: KeyboardEvent) => {
       event.preventDefault()
@@ -95,11 +138,13 @@ export function Settings({ view, t, writeShortcuts, writeAutoDictate, setRecordi
       const result = recordShortcutKeyDown(event)
       if (result.kind === 'ignore') return
       if (result.kind === 'cancel') { stopRecording(); return }
-      if (result.kind === 'needModifier') { setNeedModifier(true); return }
+      if (result.kind === 'needModifier') { setNeedModifierTarget(latestRef.current.recordingTarget); return }
+      const target = latestRef.current.recordingTarget
       stopRecording()
-      const { shortcuts: current, commit } = latestRef.current
+      if (!target) return
+      const current = target === 'shortcuts' ? latestRef.current.shortcuts : latestRef.current.dictationShortcuts
       if (!current.includes(result.shortcut) && current.length < MAX_SHORTCUTS) {
-        void commit([...current, result.shortcut])
+        void latestRef.current.commitGroup(target, [...current, result.shortcut])
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
@@ -109,33 +154,41 @@ export function Settings({ view, t, writeShortcuts, writeAutoDictate, setRecordi
       window.removeEventListener('blur', stopRecording)
       latestRef.current.setRecording?.(false)
     }
-  }, [recording])
+  }, [recordingTarget !== null])
 
   if (view !== 'page') return null
 
-  const updateShortcuts = (next: string[]) => { stopRecording(); void saveShortcuts.commit(next) }
   const toggleAuto = () => { if (!autoDisabled) void saveAuto.commit(!checked) }
   const feedbackOf = (active: boolean, saving = false, failed = false) => {
     const key = active ? knobsFeedbackKey({ status, writable, saving, failed }) : undefined
     return key && { text: t(key), tone: knobsFeedbackTone(key) }
   }
-  const hasDictation = shortcuts.includes(DICTATION_SHORTCUT)
-  const atLimit = shortcuts.length >= MAX_SHORTCUTS
 
-  return (
-    <KnobsPanel scope={PACKAGE} heading={t('heading')} styles={SHORTCUT_CSS} feedback={feedbackOf(baseDisabled)}>
+  const renderShortcutRow = (target: ShortcutTarget) => {
+    const isToggle = target === 'shortcuts'
+    const list = isToggle ? shortcuts : dictationShortcuts
+    const defaults = isToggle ? DEFAULT_SHORTCUTS : DEFAULT_DICTATION_SHORTCUTS
+    const descriptionId = isToggle ? shortcutsDescription : dictationDescription
+    const recording = recordingTarget === target
+    const needModifier = needModifierTarget === target
+    const atLimit = list.length >= MAX_SHORTCUTS
+    const isDefault = areDefaultShortcuts(list, defaults)
+    const saveState = isToggle ? saveShortcuts : saveDictation
+    const hasDictation = list.includes(DICTATION_SHORTCUT)
+    const resetLabel = t(isToggle ? 'resetShortcuts' : 'resetDictationShortcuts')
+    return (
       <KnobRow
         align="start"
         wrap="wide"
-        title={t('shortcuts')}
-        description={t('shortcutsHint')}
-        descriptionId={shortcutsDescription}
-        feedback={feedbackOf(!baseDisabled, shortcutsSaving, saveShortcuts.failed)}
+        title={t(isToggle ? 'shortcuts' : 'dictationShortcuts')}
+        description={t(isToggle ? 'shortcutsHint' : 'dictationShortcutsHint')}
+        descriptionId={descriptionId}
+        feedback={feedbackOf(!baseDisabled, saveState.pending !== undefined, saveState.failed)}
         extraCopy={(
           <>
-            <div className="dsh-di-chips" aria-describedby={shortcutsDescription}>
-              {shortcuts.length === 0 && <span className={KNOBS_PREVIEW_CLASS}>{t('shortcutsEmpty')}</span>}
-              {shortcuts.map(spec => {
+            <div className="dsh-di-chips" data-shortcut-group={isToggle ? 'toggle' : 'dictation'} aria-describedby={descriptionId}>
+              {list.length === 0 && <span className={KNOBS_PREVIEW_CLASS}>{t(isToggle ? 'shortcutsEmpty' : 'dictationShortcutsEmpty')}</span>}
+              {list.map(spec => {
                 const caps = shortcutKeycaps(spec)
                 const textLabel = caps === 'dictation' ? t('dictationKey') : caps.join('')
                 return (
@@ -148,7 +201,7 @@ export function Settings({ view, t, writeShortcuts, writeAutoDictate, setRecordi
                       className="dsh-di-chip-remove"
                       aria-label={`${t('removeShortcut')}: ${textLabel}`}
                       disabled={shortcutsDisabled}
-                      onClick={() => { if (!shortcutsDisabled) updateShortcuts(shortcuts.filter(item => item !== spec)) }}
+                      onClick={() => { if (!shortcutsDisabled) void commitGroup(target, list.filter(item => item !== spec)) }}
                     >
                       <IconCloseOutlineRegular size={12} />
                     </button>
@@ -161,16 +214,19 @@ export function Settings({ view, t, writeShortcuts, writeAutoDictate, setRecordi
                 icon={<IconPlusOutlineRegular size={14} />}
                 aria-pressed={recording}
                 disabled={shortcutsDisabled || (!recording && atLimit)}
-                onClick={() => { if (recording) stopRecording(); else { setNeedModifier(false); setRecordingState(true) } }}
+                onClick={() => {
+                  if (recording) stopRecording()
+                  else { setNeedModifierTarget(null); setRecordingTarget(target) }
+                }}
               >
                 {recording ? t('recordingShortcut') : t('recordShortcut')}
               </Button>
-              {!hasDictation && (
+              {!isToggle && !hasDictation && (
                 <Button
                   variant="outline" size="sm"
                   icon={<IconMicrophoneOutlineRegular size={14} />}
                   disabled={shortcutsDisabled || atLimit}
-                  onClick={() => { if (!shortcutsDisabled && !atLimit) updateShortcuts([...shortcuts, DICTATION_SHORTCUT]) }}
+                  onClick={() => { if (!shortcutsDisabled && !atLimit) void commitGroup(target, [...list, DICTATION_SHORTCUT]) }}
                 >
                   {t('addDictation')}
                 </Button>
@@ -182,14 +238,21 @@ export function Settings({ view, t, writeShortcuts, writeAutoDictate, setRecordi
         control={(
           <Button
             variant="outline" size="sm" className={KNOBS_RESET_BUTTON_CLASS}
-            aria-label={t('resetShortcuts')} title={t('resetShortcuts')}
-            disabled={shortcutsDisabled || areDefaultShortcuts(shortcuts)}
-            onClick={() => { if (!shortcutsDisabled && !areDefaultShortcuts(shortcuts)) updateShortcuts([...DEFAULT_SHORTCUTS]) }}
+            aria-label={resetLabel} title={resetLabel}
+            disabled={shortcutsDisabled || isDefault}
+            onClick={() => { if (!shortcutsDisabled && !isDefault) void commitGroup(target, [...defaults]) }}
           >
             <IconRefreshOutlineRegular size={14} />
           </Button>
         )}
       />
+    )
+  }
+
+  return (
+    <KnobsPanel scope={PACKAGE} heading={t('heading')} styles={SHORTCUT_CSS} feedback={feedbackOf(baseDisabled)}>
+      {renderShortcutRow('shortcuts')}
+      {renderShortcutRow('dictationShortcuts')}
       <KnobRow
         title={t('autoDictate')}
         onTitleClick={autoDisabled ? undefined : toggleAuto}

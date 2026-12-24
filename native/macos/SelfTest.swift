@@ -67,10 +67,16 @@ import WebKit
         default: fail("Unexpected test operation")
         }
     }
-    private func recognize() {
-        guard let pending else { fail("No recognition request") }
-        self.pending = nil
-        pending(["ok": true, "value": ["text": transcript]], nil)
+    private func recognize() async throws {
+        for _ in 0..<80 {
+            if let pending {
+                self.pending = nil
+                pending(["ok": true, "value": ["text": transcript]], nil)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        fail("No recognition request")
     }
     private func js(_ code: String) async throws -> Any? { try await ui!.web.evaluateJavaScript(code) }
     private func expect(_ condition: String) async throws {
@@ -88,6 +94,13 @@ import WebKit
             try await Task.sleep(for: .milliseconds(20))
         }
         fail("Expected panel title \(expected), got \(ui.panel.title)")
+    }
+    private func expectDelivered(_ expected: [String]) async throws {
+        for _ in 0..<80 {
+            if delivered == expected { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        fail("Expected delivered \(expected), got \(delivered)")
     }
     private func act(_ code: String) async throws {
         _ = try await js("{\(code)}; void 0")
@@ -146,6 +159,12 @@ import WebKit
               InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 96, flags: [], autorepeat: 0) == .passThrough,
               InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 49, flags: [], autorepeat: 0) == .passThrough
         else { fail("Dictation tap classification failed") }
+        let resolved = InputShortcut.resolveBindings(toggle: ["Option+Space", "Dictation"], dictation: ["Dictation", "F13", "Option+Space"])
+        guard resolved.count == 3,
+              resolved[0].spec == ShortcutSpec.parse("Option+Space"), resolved[0].role == .toggle,
+              resolved[1].spec == .dictation, resolved[1].role == .toggle,
+              resolved[2].spec == ShortcutSpec.parse("F13"), resolved[2].role == .dictation
+        else { fail("Shortcut role deduplication failed") }
     }
     func run(_ input: DesktopInput) async {
         ui = input
@@ -208,7 +227,7 @@ import WebKit
             try await expect("q('[data-voice-activity=transcribing]') && innerHeight === 50")
             try await expect("!document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,repeat:true}))")
             try await snapshot("transcribing")
-            recognize()
+            try await recognize()
             try await expect("area.value === '打开 D S H 的 A P I。' && q('[data-voice-action=refine]') && document.activeElement === area && innerHeight === 50")
             try await snapshot("transcript")
             try await act("click('refine')")
@@ -292,7 +311,7 @@ import WebKit
             try await expect("q('.wave')")
             try await act("click('stop')")
             try await expect("q('[data-voice-activity=transcribing]')")
-            recognize()
+            try await recognize()
             try await expect("q('[data-voice-action=keep]') && innerHeight === 50")
             try await snapshot("refining")
             try await act("click('keep')")
@@ -304,7 +323,7 @@ import WebKit
             try await act("click('stop')")
             try await expect("q('[data-voice-activity=transcribing]')")
             try await act("set('保留手改')")
-            recognize()
+            try await recognize()
             try await expect("area.value === '保留手改' && q('[data-voice-action=insert]')")
             try await snapshot("conflict")
             try await act("click('cancel'); set('保留草稿')")
@@ -377,7 +396,95 @@ import WebKit
             input.open()
             try await Task.sleep(for: .milliseconds(80))
             try await expect("!q('.wave') && q('[data-voice-action=start]')")
-            guard delivered.count == 2, !Destination.allowed("com.apple.Terminal"),
+            guard delivered.count == 2 else { fail("Unexpected prior deliveries: \(delivered)") }
+            // Dictation key: beeps without opening on unfocused/protected target; when focused,
+            // records regardless of autoDictate, stops into draft, appends another segment, commits on Enter.
+            delivered.removeAll()
+            automatic = false
+            input.hide()
+            try await act("set('')")
+            let beforeBeeps = input.beeps
+            let beforeGen = input.generation
+            captureError = .unsupported
+            input.trigger(.dictation)
+            guard input.generation == beforeGen, input.beeps == beforeBeeps + 1 else {
+                fail("Dictation opened unfocused (gen \(beforeGen)->\(input.generation), beeps \(beforeBeeps)->\(input.beeps))")
+            }
+            captureError = .protected
+            input.trigger(.dictation)
+            guard input.generation == beforeGen, input.beeps == beforeBeeps + 2 else {
+                fail("Dictation opened protected (gen \(beforeGen)->\(input.generation), beeps \(beforeBeeps)->\(input.beeps))")
+            }
+            captureError = nil
+            input.trigger(.dictation)
+            try await expect("q('.wave') && innerHeight === 50")
+            input.trigger(.dictation)
+            try await expect("q('[data-voice-activity=transcribing]')")
+            try await recognize()
+            try await expect("area.value === '打开 D S H 的 A P I。' && !q('.wave')")
+            input.trigger(.dictation)
+            try await expect("q('.wave')")
+            input.trigger(.dictation)
+            try await expect("q('[data-voice-activity=transcribing]')")
+            try await recognize()
+            try await expect("area.value === '打开 D S H 的 A P I。打开 D S H 的 A P I。' && !q('.wave')")
+            try await act("enter({})")
+            try await expect("area.value === ''")
+            guard delivered == ["打开 D S H 的 A P I。打开 D S H 的 A P I。"] else { fail("Dictation multi-segment commit failed: \(delivered)") }
+            // Toggle key with autoDictate = false: opens unfocused with problem, closes when empty,
+            // beeps on unfocused non-empty draft, commits typed draft when focused.
+            delivered.removeAll()
+            captureError = .unsupported
+            input.trigger(.toggle)
+            try await expect("q('[data-problem=unsupported]')")
+            let toggleGen1 = input.generation
+            input.trigger(.toggle)
+            try await Task.sleep(for: .milliseconds(80))
+            // Second toggle on empty unfocused panel closes it cleanly so next toggle increments generation.
+            input.trigger(.toggle)
+            try await expect("q('[data-problem=unsupported]')")
+            guard input.generation == toggleGen1 + 1 else { fail("Toggle did not close empty unfocused panel") }
+            try await act("set('保留未聚焦')")
+            let beepUnfocused = input.beeps
+            input.trigger(.toggle)
+            try await Task.sleep(for: .milliseconds(80))
+            guard input.beeps == beepUnfocused + 1 else { fail("Toggle did not beep on unfocused non-empty draft") }
+            try await expect("area.value === '保留未聚焦'")
+            captureError = nil
+            input.hide()
+            try await act("set('直接上屏')")
+            input.trigger(.toggle)
+            try await expect("!q('[data-action=insert]').disabled && !q('.wave')")
+            input.trigger(.toggle)
+            try await expectDelivered(["直接上屏"])
+            try await expect("area.value === ''")
+            // Toggle key with autoDictate = true and automatic refinement: records, stops and auto-commits refined text.
+            delivered.removeAll()
+            automatic = true
+            input.signal("autoDictate", true)
+            try await Task.sleep(for: .milliseconds(30))
+            input.trigger(.toggle)
+            try await expect("q('.wave') && innerHeight === 50")
+            input.trigger(.toggle)
+            try await expect("q('[data-voice-activity=transcribing]')")
+            try await recognize()
+            try await expectDelivered(["打开 DSH 的 API。"])
+            try await expect("area.value === '' && !q('[data-voice-activity]')")
+            // Cross-key handoff: toggle arms auto-close while transcribing; dictation disarms it so panel stays open.
+            delivered.removeAll()
+            automatic = false
+            input.trigger(.toggle)
+            try await expect("q('.wave')")
+            input.trigger(.toggle)
+            try await expect("q('[data-voice-activity=transcribing]')")
+            input.trigger(.dictation)
+            try await Task.sleep(for: .milliseconds(30))
+            try await recognize()
+            try await expect("area.value === '打开 D S H 的 A P I。'")
+            try await Task.sleep(for: .milliseconds(80))
+            guard delivered.isEmpty else { fail("Dictation did not disarm toggle auto-close") }
+            input.hide()
+            guard !Destination.allowed("com.apple.Terminal"),
                   !Destination.allowed("com.microsoft.rdc.macos"), Destination.allowed("com.apple.TextEdit") else { fail("Target safety") }
             print("PASS")
             exit(0)

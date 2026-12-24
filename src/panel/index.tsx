@@ -25,6 +25,7 @@ function Composer() {
   const [sending, setSending] = useState(false)
   const [wrapped, setWrapped] = useState(false)
   const [editorShown, setEditorShown] = useState(false)
+  const [pendingClose, setPendingClose] = useState(false)
   const submitting = useRef(false)
   const openEpoch = useRef(0)
   const returnKey = useRef<{ generation: number; draft: string } | null>(null)
@@ -63,7 +64,10 @@ function Composer() {
   }), setManual), [])
   const voice = useVoiceDictation({
     runtime, locale: language, scopeKey: 'desktop', editorRef: editor, disabled: composing || sending,
-    getDraft: read, getRange: range, insertText: replace, onCancel: () => field().focus(),
+    getDraft: read, getRange: range, insertText: replace, onCancel: () => {
+      setPendingClose(false)
+      field().focus()
+    },
     copyText: text => { void native('copy', { text }) },
   })
   const current = useRef(voice)
@@ -71,7 +75,7 @@ function Composer() {
   const state = voice.state
   const action = state.phase === 'idle' ? state.action : undefined
   const localActive = !!manual && !action && !voice.expanded
-  const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy'
+  const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy' || manual?.kind === 'busy'
   const present = !!draft.trim()
   const canInsert = generation > 0 && !busy && !composing && !sending && present
   const compactVoice = voice.expanded && !draft && !editorShown && state.phase !== 'review'
@@ -123,11 +127,72 @@ function Composer() {
   useLayoutEffect(() => {
     if (voice.expanded || (action && action.kind !== 'selection')) local.clear()
   }, [local, action, voice.expanded])
+  const onShortcutRef = useRef<(role: 'toggle' | 'dictation') => void>(() => {})
+  onShortcutRef.current = role => {
+    if (role === 'dictation') {
+      setPendingClose(false)
+      if (state.phase === 'recording') {
+        void voice.stop()
+      } else if (state.phase === 'idle') {
+        if (action?.kind === 'busy' || manual?.kind === 'busy') void native('beep')
+        else if (!marking.current && !submitting.current && voice.available) void voice.start()
+        else void native('beep')
+      } else if (state.phase === 'notice') {
+        voice.cancel()
+        if (!marking.current && !submitting.current && voice.available) void voice.start()
+      } else if (state.phase === 'review') {
+        void native('beep')
+      }
+      return
+    }
+    if (state.phase === 'recording') {
+      setPendingClose(true)
+      void voice.stop()
+    } else if (state.phase === 'requesting') {
+      if (!read().trim()) {
+        setPendingClose(false)
+        voice.cancel()
+        void native('close')
+      } else {
+        setPendingClose(true)
+        voice.cancel()
+      }
+    } else if (state.phase === 'transcribing' || state.phase === 'refining'
+      || action?.kind === 'busy' || manual?.kind === 'busy') {
+      setPendingClose(true)
+    } else if (state.phase === 'review') {
+      void native('beep')
+    } else if (state.phase === 'notice') {
+      if (!read().trim() && state.reason !== 'failed') {
+        setPendingClose(false)
+        voice.cancel()
+        void native('close')
+      } else {
+        void native('beep')
+      }
+    } else if (!read().trim()) {
+      setPendingClose(false)
+      void native('close')
+    } else {
+      void submitOrBeep()
+    }
+  }
+  useLayoutEffect(() => {
+    if (!pendingClose) return
+    if (state.phase === 'recording' || state.phase === 'requesting'
+      || state.phase === 'transcribing' || state.phase === 'refining'
+      || action?.kind === 'busy' || manual?.kind === 'busy' || read() !== draft) return
+    setPendingClose(false)
+    if (state.phase === 'notice' || state.phase === 'review') void native('beep')
+    else if (!read().trim()) void native('close')
+    else void submitOrBeep()
+  }, [pendingClose, state, action?.kind, manual?.kind, generation, draft, composing, sending])
   useLayoutEffect(() => {
     const observer = new ResizeObserver(() => void native('size', { height: card.current!.offsetHeight }))
     observer.observe(card.current!)
     listen(next => { setDestination(next); hint('') }, () => {
       openEpoch.current += 1
+      setPendingClose(false)
       returnKey.current = null
       const active = current.current
       active.cancel()
@@ -136,14 +201,26 @@ function Composer() {
       setSending(false)
     }, () => {
       if (current.current.state.phase === 'recording') current.current.cancel()
-    }, setLanguage, canDictate => {
+    }, setLanguage, ({ canDictate, forceDictate }) => {
       const epoch = ++openEpoch.current
+      setPendingClose(false)
+      const area = field()
+      const end = area.value.length
+      area.setSelectionRange(end, end)
+      if (forceDictate) {
+        if (!marking.current && !submitting.current && current.current.available
+          && !current.current.busy && !current.current.expanded) {
+          if (current.current.state.phase === 'notice') current.current.cancel()
+          void current.current.start()
+        }
+        return
+      }
       const eligible = () => openEpoch.current === epoch && !marking.current && !submitting.current && !read().trim()
         && current.current.available && !current.current.busy && !current.current.expanded
       if (canDictate && currentAutoDictate() && eligible()) {
         void startAutoDictation(eligible, () => current.current.start())
       }
-    })
+    }, role => onShortcutRef.current(role))
     void native('ready', { title: currentLabels().title })
     return () => observer.disconnect()
   }, [local])
@@ -164,28 +241,41 @@ function Composer() {
     if (command === 'merge') merge()
     if (command === 'sample' && !read()) replace(t.sample, { start: 0, end: 0 })
   }
-  async function submit() {
-    if (!canInsert || submitting.current || marking.current || read() !== draft) return
+  async function submit(): Promise<boolean> {
+    if (!canInsert || submitting.current || marking.current || read() !== draft) return false
     submitting.current = true
     setSending(true)
     try {
       const applied = await native<boolean>('insert', { text: draft, generation })
-      if (!applied || marking.current || read() !== draft) return
+      if (!applied || marking.current || read() !== draft) return false
       current.current.clearAction()
       local.clear()
       field().value = ''
       setDraft('')
       hint('')
       field().focus({ preventScroll: true })
+      return true
     } finally {
       submitting.current = false
       setSending(false)
     }
   }
+  async function submitOrBeep() {
+    if (submitting.current) return
+    if (!read().trim()) { void native('close'); return }
+    if (generation <= 0 || busy || marking.current || composing || read() !== draft) {
+      void native('beep')
+      return
+    }
+    const ok = await submit()
+    if (!ok) void native('beep')
+  }
   return <main ref={card} className={compact ? (hideEditor ? 'compact active' : 'compact') : state.phase} onMouseDown={event => {
     if (event.button === 0 && event.target instanceof Element && event.target.matches('main, .tools, .space, .capture, .wave, .wave line')) void native('drag')
   }} onKeyDownCapture={event => {
-    if (event.key === 'Enter' && event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229 && !marking.current) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || marking.current) return
+    if (event.key === 'Escape' && !event.repeat) setPendingClose(false)
+    if (event.key === 'Enter' && event.repeat) {
       event.preventDefault()
       event.stopPropagation()
     }
@@ -194,12 +284,14 @@ function Composer() {
     if (event.metaKey && event.shiftKey && !event.ctrlKey && !event.altKey && event.code === 'KeyD') {
       event.preventDefault()
       if (event.repeat || sending) return
+      setPendingClose(false)
       if (state.phase === 'recording') void voice.stop()
       else if (state.phase === 'idle' && !busy && voice.available) void voice.start()
       return
     }
     if (event.key === 'Escape' && !event.defaultPrevented && !voice.expanded && !manual?.review && !action?.review) {
       event.preventDefault()
+      setPendingClose(false)
       if (action?.kind === 'busy') voice.apply()
       else void native('close')
     }
@@ -209,10 +301,10 @@ function Composer() {
         tabIndex={hideEditor ? -1 : undefined}
         autoCorrect="off" autoCapitalize="off" autoComplete="off" onInput={() => {
           openEpoch.current += 1
-          if (!replacing.current) { setDraft(read()); hint('') }
+          if (!replacing.current) { setPendingClose(false); setDraft(read()); hint('') }
         }}
         onBlur={() => { returnKey.current = null }}
-        onCompositionStart={() => { openEpoch.current += 1; returnKey.current = null; marking.current = true; setComposing(true) }}
+        onCompositionStart={() => { openEpoch.current += 1; setPendingClose(false); returnKey.current = null; marking.current = true; setComposing(true) }}
         onCompositionEnd={() => { marking.current = false; setComposing(false); setDraft(read()) }}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || marking.current ||

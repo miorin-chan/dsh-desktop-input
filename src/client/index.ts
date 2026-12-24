@@ -14,6 +14,7 @@ export function apply(ctx: Context): void {
     name: SETTINGS, key: PACKAGE, locale: NS,
     inject: (): SettingsInjected => ({
       writeShortcuts: shortcuts => preferences.set('shortcuts', shortcuts),
+      writeDictationShortcuts: shortcuts => preferences.set('dictationShortcuts', shortcuts),
       writeAutoDictate: autoDictate => preferences.set('autoDictate', autoDictate),
       setRecording: active => {
         void (ctx.get('shortcuts') as { recording?(active: boolean): Promise<void> } | undefined)?.recording?.(active)?.catch(() => {})

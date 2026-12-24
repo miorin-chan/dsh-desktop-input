@@ -29,6 +29,10 @@ final class InputPanel: NSPanel {
     override func performKeyEquivalent(with event: NSEvent) -> Bool { super.performKeyEquivalent(with: event) || edit(event) }
 }
 
+enum TriggerRole: String {
+    case menu, toggle, dictation
+}
+
 @MainActor final class DesktopInput: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     let panel = InputPanel(contentRect: NSMakeRect(0, 0, 872, 50), styleMask: [.borderless, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
     let web: WKWebView
@@ -40,6 +44,7 @@ final class InputPanel: NSPanel {
     private var item: NSStatusItem?
     private var shortcut: InputShortcut?
     private(set) var generation = 0
+    private(set) var beeps = 0
     private var destination: Destination?
     private var returningFocus = false
     private var pendingWarning: DeliveryProblem?
@@ -86,11 +91,20 @@ final class InputPanel: NSPanel {
     func signal(_ type: String, _ value: Any = false) {
         web.callAsyncJavaScript("window.desktopInput.signal(type,value)", arguments: ["type": type, "value": value], in: nil, in: .page, completionHandler: nil)
     }
+    func beep() {
+        if test != nil { beeps += 1 }
+        else { NSSound.beep() }
+    }
     private func handleEvent(_ event: String, _ value: Any) {
         switch event {
         case "locale": signal("locale", (value as? String) ?? NSNull())
         case "autoDictate": if let enabled = value as? Bool { signal("autoDictate", enabled) }
-        case "shortcuts": if let list = value as? [String] { shortcut?.update(list) }
+        case "shortcuts":
+            if let dict = value as? [String: Any],
+               let toggle = dict["toggle"] as? [String],
+               let dictation = dict["dictation"] as? [String] {
+                shortcut?.update(toggle: toggle, dictation: dictation)
+            }
         default: break
         }
     }
@@ -153,10 +167,54 @@ final class InputPanel: NSPanel {
         panel.setFrame(frame, display: true)
         panel.invalidateShadow()
     }
-    @objc func open() {
+    @objc func toggleMenu() { trigger(.menu) }
+    func trigger(_ role: TriggerRole) {
         guard !returningFocus else { return }
-        guard !active || !panel.isKeyWindow else { hide(); return }
-        if active { hide() }
+        if active {
+            if confirmation != nil || (token != nil && !capturing) {
+                if role == .menu { hide() } else { beep() }
+                return
+            }
+            if test != nil || panel.isKeyWindow {
+                switch role {
+                case .menu: hide()
+                case .toggle: signal("shortcut", "toggle")
+                case .dictation: signal("shortcut", "dictation")
+                }
+                return
+            }
+        }
+        open(role: role)
+    }
+    @objc func open() { open(role: .menu) }
+    func open(role: TriggerRole) {
+        guard !returningFocus else { return }
+        if active {
+            if test == nil && panel.isKeyWindow { hide(); return }
+            hide()
+        }
+        if role == .dictation && pendingWarning == nil {
+            let captured: Destination
+            do {
+                if let test { captured = try test.capture() } else { captured = try Destination.capture() }
+            } catch {
+                beep()
+                return
+            }
+            generation += 1
+            active = true
+            destination = captured
+            publish()
+            if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
+                position(in: screen.visibleFrame)
+            }
+            if test == nil {
+                panel.makeKeyAndOrderFront(nil)
+                panel.makeFirstResponder(web)
+            }
+            signal("open", ["canDictate": true, "forceDictate": true])
+            return
+        }
         generation += 1
         active = true
         var canAutoDictate = true
@@ -180,9 +238,9 @@ final class InputPanel: NSPanel {
             panel.makeKeyAndOrderFront(nil)
             panel.makeFirstResponder(web)
         }
-        signal("open", ["canDictate": canAutoDictate])
+        signal("open", ["canDictate": canAutoDictate, "forceDictate": false])
     }
-    @objc private func hide() {
+    @objc func hide() {
         guard active else { return }
         active = false
         destination = nil
@@ -278,18 +336,20 @@ final class InputPanel: NSPanel {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let icon = status.button else { fail("Menu bar unavailable") }
         icon.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: panel.title)
-        let shortcut = InputShortcut({ [weak self] in self?.open() }, onChange: { [weak self] in
+        let shortcut = InputShortcut({ [weak self] role in
+            self?.trigger(role == .dictation ? .dictation : .toggle)
+        }, onChange: { [weak self] in
             guard let self else { return }
             self.applyTitle(self.panel.title)
         })
         self.shortcut = shortcut
-        shortcut.update(["Dictation", "Control+Option+Space"])
+        shortcut.update(toggle: ["Control+Option+Space"], dictation: ["Dictation"])
         item = status
         applyTitle(panel.title)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changedApp(_:)),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
         icon.target = self
-        icon.action = #selector(open)
+        icon.action = #selector(toggleMenu)
         FileHandle.standardOutput.write(Data("READY\n".utf8))
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
@@ -306,6 +366,7 @@ final class InputPanel: NSPanel {
         case "title": if let title = params["title"] as? String { applyTitle(title) }
         case _ where !active: reply(nil, "cancelled"); return
         case "close": hide()
+        case "beep": beep()
         case "drag": if let event = NSApp.currentEvent, event.type == .leftMouseDown { panel.performDrag(with: event) }
         case "insert":
             guard let generation = params["generation"] as? Int, let text = params["text"] as? String else { reply(false, nil); return }
