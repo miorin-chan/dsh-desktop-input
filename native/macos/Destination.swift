@@ -62,20 +62,35 @@ private extension AXUIElement {
     }
     var classes: [String] { read("AXDOMClassList") as? [String] ?? [] }
 
-    // Electron IDEs expose a real textarea inside an integrated terminal. Check
-    // the surrounding widget too, without reading any text or accessible labels.
-    func rejectTerminal() throws {
+    // WebKit and Chromium expose DOM attributes on web editors (including
+    // integrated terminals). Detect web nodes and reject terminal widgets
+    // without reading any text or accessible labels.
+    func inspectWeb() throws -> Bool {
+        var web = false
         var node: AXUIElement? = self
         for _ in 0..<10 {
             guard let current = node else { break }
-            let identifiers = current.classes + [current.read("AXDOMIdentifier") as? String ?? ""]
-            if identifiers.contains(where: { name in
+            let domClasses = current.read("AXDOMClassList") as? [String]
+            let domId = current.read("AXDOMIdentifier") as? String
+            let role = current.read(kAXRoleAttribute) as? String
+            if domClasses != nil || domId != nil || role == "AXWebArea" { web = true }
+            if ((domClasses ?? []) + [domId ?? ""]).contains(where: { name in
                 let lower = name.lowercased()
                 return lower.contains("xterm") || lower.contains("terminal") || lower.contains("term-input")
             }) { throw DeliveryProblem.protected }
-            if current.read(kAXRoleAttribute) as? String == "AXWebArea" { break }
+            if role == "AXWebArea" { break }
             node = current.element(kAXParentAttribute)
         }
+        return web
+    }
+    func belongs(to window: AXUIElement, owner: AXUIElement?) -> Bool {
+        var node = owner ?? element(kAXParentAttribute)
+        for _ in 0..<6 {
+            guard let current = node else { return false }
+            if CFEqual(current, window) { return true }
+            node = current.element(kAXParentAttribute)
+        }
+        return false
     }
     var selection: NSRange? {
         guard let raw = read(kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
@@ -112,17 +127,19 @@ enum InputMethod: Equatable {
         return .unicode
     }
 
-    static func nativeEditor(selectedText: Bool, value: Bool, editable: Bool? = nil, readOnly: Bool? = nil) throws -> Self {
+    static func externalEditor(web: Bool = false, selectedText: Bool, value: Bool,
+                               editable: Bool? = nil, readOnly: Bool? = nil) throws -> Self {
         guard editable != false, readOnly != true else { throw DeliveryProblem.unsupported }
-        if selectedText { return .selection }
-        guard editable == true || value else { throw DeliveryProblem.unsupported }
+        if selectedText && !web { return .selection }
+        guard editable == true || value || selectedText else { throw DeliveryProblem.unsupported }
         return .unicode
     }
 }
 
-// Chromium acknowledges AXSelectedText writes without applying them, and Qt omits
-// writable AXSelectedText. Construct one text event pair for the original process;
-// reject leading control characters that NSTextInputContext turns into commands.
+// Chromium and WebKit contenteditable acknowledge AXSelectedText writes without
+// applying them, and Qt omits writable AXSelectedText. Construct one text event
+// pair for the original process; reject leading control characters that
+// NSTextInputContext turns into commands.
 struct TextEvents {
     let down: CGEvent
     let up: CGEvent
@@ -150,6 +167,7 @@ private struct TextSelection: Equatable {
     let method: InputMethod
     let field: AXUIElement
     let window: AXUIElement
+    let owner: AXUIElement?
     let document: Int?
     let title: Int?
     let range: NSRange
@@ -157,14 +175,13 @@ private struct TextSelection: Equatable {
 
     @MainActor static func capture(_ app: NSRunningApplication, engine: EditorEngine) throws -> Self {
         do { return try Self(app, engine: engine) }
-        catch DeliveryProblem.unsupported where engine == .electron {
-            // Chromium can defer publishing the focused web editor until an
-            // accessibility client requests the tree. Do this before taking focus.
+        catch DeliveryProblem.unsupported where engine != .dsh {
+            // Chromium, WebKit and Qt can defer publishing the focused editor
+            // until an accessibility client queries the tree. Do this before taking focus.
             let client = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(client, 0.15)
-            guard AXUIElementSetAttributeValue(client, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
-            else { throw DeliveryProblem.unsupported }
-            let deadline = ContinuousClock.now + .milliseconds(240)
+            _ = AXUIElementSetAttributeValue(client, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            let deadline = ContinuousClock.now + .milliseconds(engine == .electron ? 240 : 150)
             repeat {
                 Thread.sleep(forTimeInterval: 0.03)
                 guard NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
@@ -175,14 +192,16 @@ private struct TextSelection: Equatable {
     }
 
     @MainActor func awaitFocus(in app: NSRunningApplication, engine: EditorEngine) async throws {
-        // Electron can briefly expose the window or web area before its editor.
+        // Web and Qt views can briefly expose an unfocused state while focus returns.
         let deadline = ContinuousClock.now + .milliseconds(450)
         repeat {
             guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
             do {
                 let current = try Self(app, engine: engine)
-                guard current == self else { throw DeliveryProblem.changed }
-                if field.read(kAXFocusedAttribute) as? Bool == true { return }
+                if current.field.read(kAXFocusedAttribute) as? Bool == true {
+                    guard current == self else { throw DeliveryProblem.changed }
+                    return
+                }
             } catch DeliveryProblem.unsupported {}
             try await Task.sleep(for: .milliseconds(20))
         } while ContinuousClock.now < deadline
@@ -193,41 +212,46 @@ private struct TextSelection: Equatable {
         let client = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(client, 0.35)
         guard let field = client.element(kAXFocusedUIElementAttribute),
-              let window = client.element(kAXFocusedWindowAttribute),
-              let owner = field.element(kAXWindowAttribute), CFEqual(owner, window) else { throw DeliveryProblem.unsupported }
+              let window = client.element(kAXFocusedWindowAttribute) else { throw DeliveryProblem.unsupported }
         AXUIElementSetMessagingTimeout(field, 0.35)
         AXUIElementSetMessagingTimeout(window, 0.35)
+        let owner = field.element(kAXWindowAttribute)
+        guard field.belongs(to: window, owner: owner) else { throw DeliveryProblem.unsupported }
         var pid: pid_t = 0
         guard AXUIElementGetPid(field, &pid) == .success, pid == app.processIdentifier,
               let role = field.read(kAXRoleAttribute) as? String else { throw DeliveryProblem.unsupported }
         let textRole = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role)
         let editable = field.read("AXEditable") as? Bool
-        guard textRole || (engine == .electron && role == kAXGroupRole && editable == true) else { throw DeliveryProblem.unsupported }
         let subrole = field.read(kAXSubroleAttribute) as? String ?? ""
         guard !["secure", "password", "terminal"].contains(where: { subrole.lowercased().contains($0) }),
               field.read("AXProtectedContent") as? Bool != true else { throw DeliveryProblem.protected }
+        let web: Bool
+        switch engine {
+        case .dsh:
+            web = true
+            guard textRole else { throw DeliveryProblem.unsupported }
+        case .electron, .native:
+            web = try field.inspectWeb() || engine == .electron
+            guard textRole || (web && (role == kAXGroupRole || role == "AXWebArea") && editable == true) else {
+                throw DeliveryProblem.unsupported
+            }
+        }
         guard field.read(kAXEnabledAttribute) as? Bool != false, let range = field.selection else { throw DeliveryProblem.unsupported }
         if let ranges = field.read(kAXSelectedTextRangesAttribute) as? [AXValue], ranges.count > 1 {
             throw DeliveryProblem.unsupported
         }
         switch engine {
-        case .electron:
-            try field.rejectTerminal()
-            guard editable != false, field.read("AXReadOnly") as? Bool != true,
-                  editable == true || field.settable(kAXValueAttribute) || field.settable(kAXSelectedTextAttribute)
-            else { throw DeliveryProblem.unsupported }
-            method = .unicode
         case .dsh:
             guard field.settable(kAXSelectedTextAttribute) else { throw DeliveryProblem.unsupported }
             method = try .dshEditor(role: role, classes: field.classes, parent: field.element(kAXParentAttribute)?.classes ?? [])
-        case .native:
-            try field.rejectTerminal()
-            method = try .nativeEditor(selectedText: field.settable(kAXSelectedTextAttribute),
-                                       value: field.settable(kAXValueAttribute),
-                                       editable: editable, readOnly: field.read("AXReadOnly") as? Bool)
+        case .electron, .native:
+            method = try .externalEditor(web: web, selectedText: field.settable(kAXSelectedTextAttribute),
+                                         value: field.settable(kAXValueAttribute),
+                                         editable: editable, readOnly: field.read("AXReadOnly") as? Bool)
         }
         self.field = field
         self.window = window
+        self.owner = owner
         self.document = (window.read(kAXDocumentAttribute) as? String)?.hashValue
         self.title = (window.read(kAXTitleAttribute) as? String)?.hashValue
         self.range = range

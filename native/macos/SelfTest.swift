@@ -149,18 +149,20 @@ import WebKit
                 fail("Unrelated DSH control accepted")
             } catch DeliveryProblem.unsupported {}
         }
-        guard try InputMethod.nativeEditor(selectedText: true, value: false) == .selection,
-              try InputMethod.nativeEditor(selectedText: false, value: true) == .unicode,
-              try InputMethod.nativeEditor(selectedText: false, value: false, editable: true) == .unicode
-        else { fail("Unexpected native input method") }
-        for (selectedText, value, editable, readOnly) in [
-            (false, false, nil as Bool?, nil as Bool?),
-            (true, true, false, nil),
-            (false, true, nil, true),
+        guard try InputMethod.externalEditor(selectedText: true, value: false) == .selection,
+              try InputMethod.externalEditor(web: true, selectedText: true, value: true) == .unicode,
+              try InputMethod.externalEditor(selectedText: false, value: true) == .unicode,
+              try InputMethod.externalEditor(web: true, selectedText: false, value: false, editable: true) == .unicode
+        else { fail("Unexpected external input method") }
+        for (web, selectedText, value, editable, readOnly) in [
+            (false, false, false, nil as Bool?, nil as Bool?),
+            (true, false, false, nil, nil),
+            (false, true, true, false, nil),
+            (true, true, true, nil, true),
         ] {
             do {
-                _ = try InputMethod.nativeEditor(selectedText: selectedText, value: value, editable: editable, readOnly: readOnly)
-                fail("Read-only or non-editable native control accepted")
+                _ = try InputMethod.externalEditor(web: web, selectedText: selectedText, value: value, editable: editable, readOnly: readOnly)
+                fail("Read-only or non-editable control accepted")
             } catch DeliveryProblem.unsupported {}
         }
         let text = "中文📝\n" + String(repeating: "段落", count: 100)

@@ -53,11 +53,14 @@ Client 在 `plugins.bundle.config` 详情页渲染对应设置项（并调用 `s
 目标信息留在本机，无需读取目标文档全文，也不安装或切换系统输入源。
 
 按 Enter 或点蓝色箭头时，原生端复核目标，通常通过可写的 `AXSelectedText` 在原光标处插入定稿或替换原选区。
-DSH 桌面版会报告写入成功却不更新正文，Qt 等框架则不实现可写的 `AXSelectedText`。
-针对 DSH 会话输入栏、侧边便笺、Electron 应用中的可编辑控件，
+DSH 桌面版、Chromium 与 `WKWebView` 的 `contenteditable` 编辑器会报告写入成功却不更新正文，
+Qt 等框架则不实现可写的 `AXSelectedText`，且 Qt 控件的 `AXWindow` 指向以原生 `NSWindow` 为父级的顶层 Qt 辅助元素。
+原生端沿 `AXWindow` 的 `AXParent` 链核对所属 `NSWindow`，并依据 `AXDOMClassList`、
+`AXDOMIdentifier` 或 `AXWebArea` 识别 Web DOM 编辑器。
+针对 DSH 会话输入栏、侧边便笺、Electron 与 Web DOM 可编辑控件，
 以及 `AXSelectedText` 不可写但仍可确认可编辑（`AXValue` 可写或 `AXEditable` 为真）的非只读文本控件，
-插件先收起浮窗，等待原控件重新获得焦点。
-其他 Electron 应用尚未暴露编辑控件时，插件会请求应用提供辅助功能树，并在取得焦点前短暂等待。
+插件先收起浮窗，等待原控件重新获得焦点后再复核目标与选区。
+非 DSH 应用首次捕获尚未暴露编辑控件时，插件会尝试请求辅助功能树并短暂轮询等待初始化。
 插件排除可识别的内嵌终端。无法确认原选区或编辑权限时保留草稿。
 进程、窗口、控件和选区仍匹配时，向该进程投递一次 Unicode 文字事件，再核对光标和新增片段。
 单次最多 32,767 个 UTF-16 码元。文本无法完整编码时提示手动复制，
