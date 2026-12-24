@@ -111,16 +111,24 @@ enum InputMethod: Equatable {
         else { throw DeliveryProblem.unsupported }
         return .unicode
     }
+
+    static func nativeEditor(selectedText: Bool, value: Bool, editable: Bool? = nil, readOnly: Bool? = nil) throws -> Self {
+        guard editable != false, readOnly != true else { throw DeliveryProblem.unsupported }
+        if selectedText { return .selection }
+        guard editable == true || value else { throw DeliveryProblem.unsupported }
+        return .unicode
+    }
 }
 
-// Chromium acknowledges AXSelectedText writes without applying them. Construct one
-// text event pair for the original process, with no hardware key or modifiers.
+// Chromium acknowledges AXSelectedText writes without applying them, and Qt omits
+// writable AXSelectedText. Construct one text event pair for the original process;
+// reject leading control characters that NSTextInputContext turns into commands.
 struct TextEvents {
     let down: CGEvent
     let up: CGEvent
 
     init(_ text: String) throws {
-        guard !text.isEmpty, text.utf16.count <= 32767,
+        guard let first = text.unicodeScalars.first, first.value >= 32, text.utf16.count <= 32767,
               !text.unicodeScalars.contains(where: { ($0.value < 32 && $0 != "\n" && $0 != "\t") || $0.value == 127 || (0xF700...0xF8FF).contains($0.value) }),
               let down = CGEvent(keyboardEventSource: nil, virtualKey: 0xff, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: 0xff, keyDown: false) else { throw DeliveryProblem.manual }
@@ -213,8 +221,10 @@ private struct TextSelection: Equatable {
             guard field.settable(kAXSelectedTextAttribute) else { throw DeliveryProblem.unsupported }
             method = try .dshEditor(role: role, classes: field.classes, parent: field.element(kAXParentAttribute)?.classes ?? [])
         case .native:
-            guard field.settable(kAXSelectedTextAttribute) else { throw DeliveryProblem.unsupported }
-            method = .selection
+            try field.rejectTerminal()
+            method = try .nativeEditor(selectedText: field.settable(kAXSelectedTextAttribute),
+                                       value: field.settable(kAXValueAttribute),
+                                       editable: editable, readOnly: field.read("AXReadOnly") as? Bool)
         }
         self.field = field
         self.window = window

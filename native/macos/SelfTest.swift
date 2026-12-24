@@ -149,12 +149,26 @@ import WebKit
                 fail("Unrelated DSH control accepted")
             } catch DeliveryProblem.unsupported {}
         }
+        guard try InputMethod.nativeEditor(selectedText: true, value: false) == .selection,
+              try InputMethod.nativeEditor(selectedText: false, value: true) == .unicode,
+              try InputMethod.nativeEditor(selectedText: false, value: false, editable: true) == .unicode
+        else { fail("Unexpected native input method") }
+        for (selectedText, value, editable, readOnly) in [
+            (false, false, nil as Bool?, nil as Bool?),
+            (true, true, false, nil),
+            (false, true, nil, true),
+        ] {
+            do {
+                _ = try InputMethod.nativeEditor(selectedText: selectedText, value: value, editable: editable, readOnly: readOnly)
+                fail("Read-only or non-editable native control accepted")
+            } catch DeliveryProblem.unsupported {}
+        }
         let text = "中文📝\n" + String(repeating: "段落", count: 100)
         let events = try TextEvents(text)
         for event in [events.down, events.up] {
             guard event.flags.isEmpty, event.getIntegerValueField(.keyboardEventKeycode) == 0xff else { fail("Unexpected shortcut") }
         }
-        for invalid in ["\r", "a\u{7f}", String(repeating: "📝", count: 16384)] {
+        for invalid in ["\r", "\n段落", "\t段落", "a\u{7f}", String(repeating: "📝", count: 16384)] {
             do { _ = try TextEvents(invalid); fail("Unsafe text event accepted") } catch DeliveryProblem.manual {}
         }
     }
