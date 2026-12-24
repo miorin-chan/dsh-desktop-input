@@ -41,6 +41,8 @@ final class InputPanel: NSPanel {
     private var shortcut: InputShortcut?
     private(set) var generation = 0
     private var destination: Destination?
+    private var returningFocus = false
+    private var pendingWarning: DeliveryProblem?
     private var active = false
     private var ready = false
     private var menuCommand = ""
@@ -83,15 +85,33 @@ final class InputPanel: NSPanel {
         signal("binding", ["generation": destination == nil ? 0 : generation,
                            "name": destination?.name ?? "", "problem": problem?.rawValue ?? ""] as [String: Any])
     }
-    @discardableResult func commit(_ text: String, generation expected: Int) -> Bool {
+    @discardableResult func commit(_ text: String, generation expected: Int) async -> Bool {
         guard active, generation == expected, let target = destination,
               test != nil || panel.isKeyWindow, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         destination = nil
+        if target.returnFocus {
+            returningFocus = true
+            panel.orderOut(nil)
+        }
+        defer { returningFocus = false }
         do {
-            try target.insert(text)
-            return true
+            try await target.insert(text)
+            return generation == expected
         } catch {
-            publish(error as? DeliveryProblem ?? .uncertain)
+            if generation == expected {
+                let problem = error as? DeliveryProblem ?? .uncertain
+                if returningFocus, NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
+                    if problem == .uncertain { pendingWarning = problem }
+                    hide()
+                    return false
+                }
+                publish(problem)
+                if returningFocus {
+                    panel.makeKeyAndOrderFront(nil)
+                    panel.makeFirstResponder(web)
+                    signal("focus")
+                }
+            }
             return false
         }
     }
@@ -112,11 +132,16 @@ final class InputPanel: NSPanel {
         panel.invalidateShadow()
     }
     @objc func open() {
+        guard !returningFocus else { return }
         guard !active || !panel.isKeyWindow else { hide(); return }
         if active { hide() }
         generation += 1
         active = true
         do {
+            if let warning = pendingWarning {
+                pendingWarning = nil
+                throw warning
+            }
             if let test { destination = try test.capture() } else { destination = try Destination.capture() }
             publish()
         } catch {
@@ -143,7 +168,7 @@ final class InputPanel: NSPanel {
     }
     func windowWillClose(_ notification: Notification) { hide() }
     func windowDidResignKey(_ notification: Notification) {
-        guard active, confirmation == nil, token == nil || capturing else { return }
+        guard active, !returningFocus, confirmation == nil, token == nil || capturing else { return }
         let revision = generation
         DispatchQueue.main.async { [weak self] in
             guard let self, self.active, self.generation == revision, !self.panel.isKeyWindow else { return }
@@ -253,9 +278,11 @@ final class InputPanel: NSPanel {
         case "drag": if let event = NSApp.currentEvent, event.type == .leftMouseDown { panel.performDrag(with: event) }
         case "insert":
             guard let generation = params["generation"] as? Int, let text = params["text"] as? String else { reply(false, nil); return }
-            let inserted = commit(text, generation: generation)
-            reply(inserted, nil)
-            if inserted { hide() }
+            Task { @MainActor in
+                let inserted = await commit(text, generation: generation)
+                reply(inserted, nil)
+                if inserted { hide() }
+            }
             return
         case "permission" where test == nil && !AXIsProcessTrusted():
             hide()

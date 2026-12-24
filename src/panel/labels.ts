@@ -7,6 +7,7 @@ interface Labels {
   protected: string
   changed: string
   uncertain: string
+  manual: string
   cloud: string
   draft: string
   sample: string
@@ -25,6 +26,7 @@ type Language = 'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru'
 
 const labels: Record<Language, Labels> = {
   en: {
+    manual: 'This draft cannot be inserted in one step. Copy it manually.',
     cloud: 'Stopping dictation sends this recording to the selected cloud service. Cancel to discard it.',
     more: 'More actions', paste: 'Paste', close: 'Close', placeholder: 'Type or paste text',
     title: 'DSH Desktop Input',
@@ -36,6 +38,7 @@ const labels: Record<Language, Labels> = {
     skipped: 'Glossary unavailable. Acronym merging was skipped.', unchanged: 'No acronyms to join.',
   },
   zh: {
+    manual: '这段文字无法一次上屏，请手动复制。',
     cloud: '停止听写后，本次录音将发送给所选云端服务。取消听写可丢弃录音。',
     more: '更多操作', paste: '粘贴', close: '关闭', placeholder: '输入或粘贴文字',
     title: 'DSH 桌面输入',
@@ -48,6 +51,7 @@ const labels: Record<Language, Labels> = {
     unchanged: '没有可合并的缩写',
   },
   ja: {
+    manual: '一度に挿入できません。手動でコピーしてください。',
     cloud: '停止すると録音が選択したクラウドサービスに送信されます。キャンセルすると破棄されます。',
     more: 'その他の操作', paste: 'ペースト', close: '閉じる', placeholder: 'テキストを入力またはペースト',
     title: 'DSH デスクトップ入力',
@@ -59,6 +63,7 @@ const labels: Record<Language, Labels> = {
     skipped: '用語集を取得できないため、略語の結合をスキップしました。', unchanged: 'まとめられる略語はありません。',
   },
   de: {
+    manual: 'Der Entwurf lässt sich nicht auf einmal einfügen. Bitte manuell kopieren.',
     cloud: 'Beim Stoppen geht die Aufnahme an den gewählten Cloud-Dienst. Beim Abbrechen wird sie verworfen.',
     more: 'Weitere Aktionen', paste: 'Einfügen', close: 'Schließen', placeholder: 'Text eingeben oder einfügen',
     title: 'DSH Desktop-Eingabe',
@@ -70,6 +75,7 @@ const labels: Record<Language, Labels> = {
     skipped: 'Glossar nicht verfügbar. Kürzel wurden übersprungen.', unchanged: 'Keine passenden Kürzel.',
   },
   es: {
+    manual: 'No se puede insertar todo el borrador de una vez. Cópialo manualmente.',
     cloud: 'Al detener el dictado, se enviará el audio al servicio en la nube elegido. Cancela para descartarlo.',
     more: 'Más acciones', paste: 'Pegar', close: 'Cerrar', placeholder: 'Escribe o pega texto',
     title: 'Entrada de escritorio de DSH',
@@ -81,6 +87,7 @@ const labels: Record<Language, Labels> = {
     skipped: 'Glosario no disponible. Se omitió la unión de siglas.', unchanged: 'No hay siglas que unir.',
   },
   fr: {
+    manual: 'Impossible d’insérer le brouillon en une seule fois. Copiez-le manuellement.',
     cloud: 'Arrêter la dictée envoie cet enregistrement au service cloud choisi. Annulez pour le supprimer.',
     more: 'Autres actions', paste: 'Coller', close: 'Fermer', placeholder: 'Saisir ou coller du texte',
     title: 'Saisie de bureau DSH',
@@ -92,6 +99,7 @@ const labels: Record<Language, Labels> = {
     skipped: 'Glossaire indisponible. Les sigles n’ont pas été regroupés.', unchanged: 'Aucun sigle à regrouper.',
   },
   pt: {
+    manual: 'Não foi possível inserir tudo de uma vez. Copie o rascunho manualmente.',
     cloud: 'Ao parar o ditado, o áudio será enviado ao serviço de nuvem escolhido. Cancele para descartá-lo.',
     more: 'Mais ações', paste: 'Colar', close: 'Fechar', placeholder: 'Digite ou cole texto',
     title: 'Entrada no desktop DSH',
@@ -103,6 +111,7 @@ const labels: Record<Language, Labels> = {
     skipped: 'Glossário indisponível. A junção de siglas foi ignorada.', unchanged: 'Não há siglas para unir.',
   },
   ru: {
+    manual: 'Не удаётся вставить весь черновик за один раз. Скопируйте его вручную.',
     cloud: 'При остановке диктовки запись будет отправлена в выбранный облачный сервис. При отмене она удаляется.',
     more: 'Другие действия', paste: 'Вставить', close: 'Закрыть', placeholder: 'Введите или вставьте текст',
     title: 'Ввод текста DSH',

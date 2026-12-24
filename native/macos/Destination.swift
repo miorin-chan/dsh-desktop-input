@@ -3,7 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 
 enum DeliveryProblem: String, Error {
-    case permission, unsupported, protected, changed, uncertain
+    case permission, unsupported, protected, changed, uncertain, manual
 }
 
 // The WebKit page receives only a short display name and a single-use revision.
@@ -11,7 +11,8 @@ enum DeliveryProblem: String, Error {
 @MainActor struct Destination {
     let name: String
     let pid: pid_t
-    let insert: @MainActor (String) throws -> Void
+    let returnFocus: Bool
+    let insert: @MainActor (String) async throws -> Void
 
     static func capture() throws -> Destination {
         guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
@@ -19,13 +20,26 @@ enum DeliveryProblem: String, Error {
               app.processIdentifier != getpid(), !app.isTerminated else { throw DeliveryProblem.unsupported }
         guard allowed(app.bundleIdentifier), !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
         let target = try TextSelection(app)
-        return Destination(name: app.localizedName ?? "macOS", pid: app.processIdentifier) { text in
+        return Destination(name: app.localizedName ?? "macOS", pid: app.processIdentifier, returnFocus: target.method == .dsh) { text in
+            if target.method == .dsh {
+                // Electron reports no focused element while the panel owns the keyboard.
+                let client = AXUIElementCreateApplication(app.processIdentifier)
+                AXUIElementSetMessagingTimeout(client, 0.1)
+                let deadline = ContinuousClock.now + .milliseconds(350)
+                while client.element(kAXFocusedUIElementAttribute) == nil {
+                    guard ContinuousClock.now < deadline, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
+                    try await Task.sleep(for: .milliseconds(15))
+                }
+            }
             guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
             guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
             guard !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
             let current = try TextSelection(app)
             guard current == target, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
-            try current.replace(text)
+            switch current.method {
+            case .selection: try current.replace(text)
+            case .dsh: try await current.input(text, into: app)
+            }
         }
     }
 
@@ -58,7 +72,48 @@ private extension AXUIElement {
     }
 }
 
+enum InputMethod: Equatable {
+    case selection, dsh
+
+    static func dshEditor(role: String, classes: [String], parent: [String]) throws -> Self {
+        // Only the composer and note editor. In particular, never type into xterm's helper textarea.
+        let composer = classes.contains { name in
+            name.hasSuffix("_input") && parent.contains(String(name.dropLast(6)) + "_grow")
+        }
+        guard role == kAXTextAreaRole, composer || classes.contains("dsh-an-input"),
+              !classes.contains(where: { $0.lowercased().contains("terminal") || $0.contains("xterm") })
+        else { throw DeliveryProblem.unsupported }
+        return .dsh
+    }
+}
+
+// Chromium acknowledges AXSelectedText writes without applying them. Construct one
+// text event pair for the original process, with no hardware key or modifiers.
+struct TextEvents {
+    let down: CGEvent
+    let up: CGEvent
+
+    init(_ text: String) throws {
+        guard !text.isEmpty, text.utf16.count <= 32767,
+              !text.unicodeScalars.contains(where: { ($0.value < 32 && $0 != "\n" && $0 != "\t") || $0.value == 127 || (0xF700...0xF8FF).contains($0.value) }),
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: 0xff, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: 0xff, keyDown: false) else { throw DeliveryProblem.manual }
+        let units = Array(text.utf16)
+        for event in [down, up] {
+            event.flags = []
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        var actual = 0
+        var encoded = [UInt16](repeating: 0, count: units.count)
+        down.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &actual, unicodeString: &encoded)
+        guard actual == units.count, encoded == units else { throw DeliveryProblem.manual }
+        self.down = down
+        self.up = up
+    }
+}
+
 private struct TextSelection: Equatable {
+    let method: InputMethod
     let field: AXUIElement
     let window: AXUIElement
     let document: Int?
@@ -88,12 +143,39 @@ private struct TextSelection: Equatable {
         if let ranges = field.read(kAXSelectedTextRangesAttribute) as? [AXValue], ranges.count > 1 {
             throw DeliveryProblem.unsupported
         }
+        if app.bundleIdentifier == "com.deepseek.dsh" {
+            method = try .dshEditor(role: role, classes: field.read("AXDOMClassList") as? [String] ?? [],
+                parent: field.element(kAXParentAttribute)?.read("AXDOMClassList") as? [String] ?? [])
+        } else { method = .selection }
         self.field = field
         self.window = window
         self.document = (window.read(kAXDocumentAttribute) as? String)?.hashValue
         self.title = (window.read(kAXTitleAttribute) as? String)?.hashValue
         self.range = range
         self.count = field.read(kAXNumberOfCharactersAttribute) as? Int
+    }
+
+    @MainActor func input(_ text: String, into app: NSRunningApplication) async throws {
+        let events = try TextEvents(text)
+        guard field.read(kAXFocusedAttribute) as? Bool == true, field.selection == range,
+              NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
+        events.down.postToPid(app.processIdentifier)
+        events.up.postToPid(app.processIdentifier)
+
+        // Chromium updates its accessibility tree asynchronously. Only read the
+        // inserted span, including when an empty editor's placeholder newline disappears.
+        var span = CFRange(location: range.location, length: text.utf16.count)
+        guard let parameter = AXValueCreate(.cfRange, &span) else { throw DeliveryProblem.uncertain }
+        let deadline = ContinuousClock.now + .milliseconds(800)
+        repeat {
+            try await Task.sleep(for: .milliseconds(25))
+            guard NSWorkspace.shared.frontmostApplication == app, field.read(kAXFocusedAttribute) as? Bool == true else { break }
+            guard let caret = field.selection, caret.length == 0, caret.location - range.location == span.length else { continue }
+            var result: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(field, kAXStringForRangeParameterizedAttribute as CFString,
+                parameter, &result) == .success, result as? String == text { return }
+        } while ContinuousClock.now < deadline
+        throw DeliveryProblem.uncertain
     }
 
     func replace(_ text: String) throws {

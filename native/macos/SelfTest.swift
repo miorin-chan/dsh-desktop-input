@@ -9,9 +9,10 @@ import WebKit
     private var delivered: [String] = []
     private var captureError: DeliveryProblem?
     private var insertionError: DeliveryProblem?
+    private var returnFocus = false
     func capture() throws -> Destination {
         if let captureError { throw captureError }
-        return Destination(name: "TextEdit", pid: 0) { [self] text in
+        return Destination(name: "TextEdit", pid: 0, returnFocus: returnFocus) { [self] text in
             if let insertionError { throw insertionError }
             delivered.append(text)
         }
@@ -99,10 +100,29 @@ import WebKit
             try await frame("voice-\(name)-\(theme)")
         }
     }
+    private func checkDSHInput() throws {
+        let method = try InputMethod.dshEditor(role: kAXTextAreaRole, classes: ["hash_input"], parent: ["hash_grow"])
+        guard method == .dsh else { fail("Composer did not use text events") }
+        for classes in [["other_input"], ["hash_input", "xterm-helper-textarea"], []] {
+            do {
+                _ = try InputMethod.dshEditor(role: kAXTextAreaRole, classes: classes, parent: ["hash_grow"])
+                fail("Unrelated DSH control accepted")
+            } catch DeliveryProblem.unsupported {}
+        }
+        let text = "中文📝\n" + String(repeating: "段落", count: 100)
+        let events = try TextEvents(text)
+        for event in [events.down, events.up] {
+            guard event.flags.isEmpty, event.getIntegerValueField(.keyboardEventKeycode) == 0xff else { fail("Unexpected shortcut") }
+        }
+        for invalid in ["\r", "a\u{7f}", String(repeating: "📝", count: 16384)] {
+            do { _ = try TextEvents(invalid); fail("Unsafe text event accepted") } catch DeliveryProblem.manual {}
+        }
+    }
     func run(_ input: DesktopInput) async {
         ui = input
         do {
             try checkMeter()
+            try checkDSHInput()
             input.open()
             try await act("""
             window.q = s => document.querySelector(s)
@@ -152,7 +172,7 @@ import WebKit
             try await act("enter({})")
             try await expect("area.value === '' && document.activeElement === area && innerHeight === 50")
             input.open()
-            guard !input.commit("duplicate", generation: firstGeneration), delivered == ["打开 DSH 的 API。"] else { fail("Duplicate delivery") }
+            guard await !input.commit("duplicate", generation: firstGeneration), delivered == ["打开 DSH 的 API。"] else { fail("Duplicate delivery") }
             try await act("set('下一句。')")
             try await expect("!q('[data-action=insert]').disabled && q('.destination').textContent === 'TextEdit'")
             try await act("key('keydown',{}); key('keydown',{repeat:true})")
@@ -231,7 +251,7 @@ import WebKit
             input.panel.close()
             input.open()
             try await expect("area.value === '保留草稿' && !q('[data-action=insert]').disabled")
-            for problem in [DeliveryProblem.permission, .unsupported, .protected] {
+            for problem in [DeliveryProblem.permission, .unsupported, .protected, .manual] {
                 captureError = problem
                 input.open()
                 try await expect("q('[data-problem=\(problem.rawValue)]') && q('[data-action=insert]').disabled")
@@ -244,6 +264,17 @@ import WebKit
             try await expect("!q('[data-action=insert]').disabled")
             try await act("enter({})")
             try await expect("q('[data-problem=uncertain]') && area.value === '保留草稿'")
+            // The fixture PID never owns the foreground. A warning after focus
+            // returns elsewhere must survive until the next explicit opening.
+            returnFocus = true
+            input.open()
+            try await expect("!q('[data-action=insert]').disabled")
+            try await act("enter({})")
+            try await expect("!area.readOnly")
+            input.open()
+            try await expect("q('[data-problem=uncertain]') && area.value === '保留草稿' && q('[data-action=insert]').disabled")
+            input.open()
+            try await expect("!q('[data-action=insert]').disabled")
             guard delivered.count == 2, !Destination.allowed("com.apple.Terminal"),
                   !Destination.allowed("com.microsoft.rdc.macos"), Destination.allowed("com.apple.TextEdit") else { fail("Target safety") }
             print("PASS")

@@ -87,7 +87,7 @@ runtime.setRefinementPlan(async (_, signal) => {
   }
 })
 
-export type Destination = { generation: number; name: string; problem: '' | 'permission' | 'unsupported' | 'protected' | 'changed' | 'uncertain' }
+export type Destination = { generation: number; name: string; problem: '' | 'permission' | 'unsupported' | 'protected' | 'changed' | 'uncertain' | 'manual' }
 export function listen(binding: (value: Destination) => void, hide: () => void, blur: () => void) {
   window.desktopInput = { signal(type, value) {
     const data = value as { token: number; level: number }
