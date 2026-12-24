@@ -37,7 +37,7 @@
     "DESIGN.md"
   ],
   "engines": {
-    "dsh": ">=0.3.0-rc.4"
+    "dsh": ">=0.4.0-alpha.1"
   },
   "dsh": {
     "bundle": {
@@ -57,8 +57,8 @@
     "check": "npm run build:tools && npm run typecheck && node scripts/build.mjs --check && node scripts/platform.mjs --check && node scripts/sync-types.mjs --check && npm run test:unit"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.1",
-    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.4",
+    "@deepseek-ai/cordis": "4.2.2-alpha.3",
+    "@deepseek-ai/dsh-app-boot": "0.4.0-alpha.1",
     "@miorin/cs-ai-acronyms": "link:../../packages/cs-ai-acronyms",
     "@miorin/dsh-voice-dictation": "link:../../packages/dsh-voice-dictation",
     "@miorin/text-morphisms": "link:../../packages/text-morphisms",
