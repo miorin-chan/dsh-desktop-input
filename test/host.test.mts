@@ -51,7 +51,7 @@ test('Web profile loads without owning a desktop process', async t => {
   assert.deepEqual(entry.fiber.getEffects(), [])
 })
 
-test('WebKit dictation, waveform, refinement and guarded AppKit insertion', { skip: !mac }, () => {
+test('WebKit dictation, waveform, refinement and single-use Mac destination', { skip: !mac }, () => {
   const output = execFileSync(join(root, 'bin/desktop-input'), [join(root, 'bin/panel.js'), '--self-test'],
     { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' })
   assert.equal(output.trim(), 'PASS')

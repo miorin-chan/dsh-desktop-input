@@ -1,9 +1,7 @@
 import AppKit
 import WebKit
 
-// Both windows are independent of the chat renderer. Only the small test destination
-// uses AppKit controls. The composer itself mounts the shared React editor controls.
-@MainActor func prepare(_ window: NSWindow, content: NSView) {
+@MainActor func prepare(_ window: NSWindow, content: WKWebView) {
     window.isOpaque = false
     window.backgroundColor = .clear
     window.hasShadow = true
@@ -15,69 +13,9 @@ import WebKit
     root.layer?.cornerRadius = 28
     root.layer?.cornerCurve = .continuous
     root.layer?.masksToBounds = true
-    root.layer?.borderWidth = content is WKWebView ? 0 : 1
-    root.layer?.borderColor = NSColor.gray.withAlphaComponent(0.2).cgColor
     content.frame = root.bounds
     content.autoresizingMask = [.width, .height]
     root.addSubview(content)
-}
-
-final class ReceiverView: NSView {
-    let text = NSTextView(frame: .zero)
-    let close = NSButton()
-    let label = NSTextField(labelWithString: "")
-    override var mouseDownCanMoveWindow: Bool { true }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        let scroll = NSScrollView(frame: bounds.insetBy(dx: 14, dy: 12))
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        text.frame = NSRect(origin: .zero, size: scroll.contentSize)
-        text.drawsBackground = false
-        text.isVerticallyResizable = true
-        text.autoresizingMask = [.width]
-        text.textContainer?.widthTracksTextView = true
-        text.textContainer?.lineFragmentPadding = 0
-        text.isRichText = false
-        text.allowsUndo = true
-        text.isAutomaticTextReplacementEnabled = false
-        text.isAutomaticSpellingCorrectionEnabled = false
-        text.font = .systemFont(ofSize: 14)
-        scroll.documentView = text
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = .secondaryLabelColor
-        label.lineBreakMode = .byTruncatingTail
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        close.isBordered = false
-        close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
-        close.imagePosition = .imageOnly
-        let bar = NSStackView(views: [label, NSView(), close])
-        bar.spacing = 12
-        for view in [scroll, bar] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 16),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            scroll.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -8),
-            bar.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 30),
-            bar.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-            close.widthAnchor.constraint(equalToConstant: 28),
-            close.heightAnchor.constraint(equalToConstant: 28),
-        ])
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override func draw(_ rect: NSRect) {
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        (dark ? NSColor(srgbRed: 44/255, green: 44/255, blue: 46/255, alpha: 1) : .white).setFill()
-        bounds.fill()
-    }
 }
 
 @MainActor final class HostPipe {

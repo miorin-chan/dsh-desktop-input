@@ -6,6 +6,16 @@ import WebKit
 // microphone, clipboard or a model. Render and drive the production WebKit view.
 @MainActor final class Exercise {
     let setup = "window.inputLocale='zh';window.addEventListener('error',e=>window.lastError=e.message)"
+    private var delivered: [String] = []
+    private var captureError: DeliveryProblem?
+    private var insertionError: DeliveryProblem?
+    func capture() throws -> Destination {
+        if let captureError { throw captureError }
+        return Destination(name: "TextEdit", pid: 0) { [self] text in
+            if let insertionError { throw insertionError }
+            delivered.append(text)
+        }
+    }
     private var token = 0
     private let transcript = "打开 D S H 的 A P I。"
     private var automatic = false
@@ -99,14 +109,15 @@ import WebKit
             window.area = q('textarea')
             window.set = text => { area.value = text; area.dispatchEvent(new Event('input',{bubbles:true})); area.focus() }
             window.click = name => q(`[data-voice-action="${name}"],[data-action="${name}"]`).click()
-            window.enter = opts => area.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true,...opts}))
+            window.key = (type,opts) => area.dispatchEvent(new KeyboardEvent(type, {key:'Enter',bubbles:true,cancelable:true,...opts}))
+            window.enter = opts => { key('keydown',opts); key('keyup',opts) }
             window.dictate = () => area.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyD',metaKey:true,shiftKey:true,bubbles:true,cancelable:true}))
             """)
             try await expect("q('[data-action=insert]').disabled && q('[data-voice-action=start]')")
             try await expect("document.activeElement === area && innerHeight === 50")
             try await snapshot("idle")
             try await act("set('Test'); enter({shiftKey:true}); enter({repeat:true}); enter({isComposing:true})")
-            guard input.destination != nil else { fail("IME, Shift or repeat committed") }
+            guard delivered.isEmpty else { fail("IME, Shift or repeat committed") }
             try await act("set(''); dictate()")
             try await expect("document.querySelectorAll('.wave line').length === 80")
             try await expect("innerHeight === 102 && q('.wave').getBoundingClientRect().width >= innerWidth - 150")
@@ -140,30 +151,23 @@ import WebKit
             let firstGeneration = input.generation
             try await act("enter({})")
             try await expect("area.value === '' && document.activeElement === area && innerHeight === 50")
-            input.commit("duplicate", generation: firstGeneration)
-            guard input.receiver.string == "打开 DSH 的 API。", input.destination != nil else { fail("Old confirmation consumed a new target") }
+            input.open()
+            guard !input.commit("duplicate", generation: firstGeneration), delivered == ["打开 DSH 的 API。"] else { fail("Duplicate delivery") }
             try await act("set('下一句。')")
-            try await expect("!q('[data-action=insert]').disabled && !q('[data-action=bind]')")
-            try await act("enter({}); enter({})")
-            try await expect("area.value === '' && document.activeElement === area")
-            guard input.receiver.string == "打开 DSH 的 API。下一句。", input.destination != nil else { fail("Continuous input duplicated or lost text") }
-            try await act("set('留稿')")
-            let original = input.receiver.selectedRange()
-            let beforeMove = input.generation
-            input.receiver.setSelectedRange(NSRange(location: 0, length: 0))
-            input.receiver.setSelectedRange(original)
-            guard !input.commit("stale", generation: beforeMove) else { fail("Accepted stale insertion") }
-            try await expect("area.value === '留稿'")
-            input.receiver.string = "前🌱原文后"
-            input.receiver.setSelectedRange(NSRange(location: 3, length: 2))
-            try await expect("!q('[data-action=bind]') && q('[data-action=insert]').dataset.generation === '\(input.generation)'")
-            guard input.textView(input.receiver, doCommandBy: #selector(NSResponder.insertNewline(_:))) else { fail("Return in receiver") }
+            try await expect("!q('[data-action=insert]').disabled && q('.destination').textContent === 'TextEdit'")
+            try await act("key('keydown',{}); key('keydown',{repeat:true})")
+            guard delivered.count == 1 else { fail("Released focus before Return keyup") }
+            try await act("key('keyup',{}); enter({})")
             try await expect("area.value === ''")
-            guard input.receiver.string == "前🌱留稿后" else { fail("Wrong insertion") }
-            input.receiver.setSelectedRange(NSRange(location: 3, length: 0))
-            try await act("set('中间')")
+            guard delivered == ["打开 DSH 的 API。", "下一句。"] else { fail("Lost or duplicated text") }
+            input.open()
+            insertionError = .changed
+            try await act("set('留稿')")
             try await act("enter({})")
-            guard input.receiver.string == "前🌱中间留稿后" else { fail("Did not follow the caret") }
+            try await expect("area.value === '留稿' && q('[data-problem=changed]') && q('[data-action=insert]').disabled")
+            insertionError = nil
+            input.open()
+            try await expect("area.value === '留稿' && !q('[data-action=insert]').disabled")
             try await act("set('📝 请打开 D S H 的 A P I 文档，再检查 U R L。'); area.setSelectionRange(3,area.value.indexOf('，'))")
             try await expect("q('[data-voice-action=selection]')")
             try await act("click('more')")
@@ -177,7 +181,7 @@ import WebKit
             try await expect("area.value === '📝 请打开 DSH 的 API 文档，再检查 U R L。'")
             try await act("click('done'); set('First line\\n'.repeat(30))")
             try await expect("window.innerHeight >= 400 && area.scrollHeight > area.clientHeight")
-            guard input.panel.frame.height >= 400, !input.panel.frame.intersects(input.target.frame) else { fail("Long draft layout") }
+            guard input.panel.frame.height >= 400 else { fail("Long draft layout") }
             try await act("set('短句')")
             try await expect("innerHeight === 50 && area.scrollHeight === area.clientHeight")
             try await act("set('测'.repeat(Math.floor(area.clientWidth/14) - 1))")
@@ -227,17 +231,21 @@ import WebKit
             input.panel.close()
             input.open()
             try await expect("area.value === '保留草稿' && !q('[data-action=insert]').disabled")
-            input.receiver.setSelectedRange(NSRange(location: 0, length: 0))
-            // The hidden test panel was never ordered back on screen, so a second
-            // NSWindow.close() can skip its delegate. Exercise the delegate directly.
-            input.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: input.panel))
+            for problem in [DeliveryProblem.permission, .unsupported, .protected] {
+                captureError = problem
+                input.open()
+                try await expect("q('[data-problem=\(problem.rawValue)]') && q('[data-action=insert]').disabled")
+                try await act("enter({})")
+                try await expect("area.value === '保留草稿'")
+            }
+            captureError = nil
+            insertionError = .uncertain
             input.open()
-            try await expect("area.value === '保留草稿' && !q('[data-action=insert]').disabled")
-            input.receiver.setSelectedRange(NSRange(location: 0, length: 1))
-            input.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: input.panel))
-            input.open()
-            try await expect("!q('[data-action=bind]') && !q('[data-action=insert]').disabled")
-            guard input.destination == NSRange(location: 1, length: 0) else { fail("Reopened with destructive selection") }
+            try await expect("!q('[data-action=insert]').disabled")
+            try await act("enter({})")
+            try await expect("q('[data-problem=uncertain]') && area.value === '保留草稿'")
+            guard delivered.count == 2, !Destination.allowed("com.apple.Terminal"),
+                  !Destination.allowed("com.microsoft.rdc.macos"), Destination.allowed("com.apple.TextEdit") else { fail("Target safety") }
             print("PASS")
             exit(0)
         } catch { fail("Editor self-test: \(error)") }

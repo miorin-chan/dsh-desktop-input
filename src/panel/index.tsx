@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPassageRefinement, insertTranscript, type DraftRange, type DictationAction } from '@miorin/dsh-voice-dictation'
-import { labels as t, listen, locale, native, runtime } from './bridge.js'
+import { labels as t, listen, locale, native, runtime, type Destination } from './bridge.js'
 import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
 import { localPlan } from './local.js'
 import css from './panel.css'
@@ -15,13 +15,14 @@ function Composer() {
   const marking = useRef(false)
   const replacing = useRef(false)
   const [draft, setDraft] = useState('')
-  const [generation, setGeneration] = useState(0)
+  const [{ generation, name, problem }, setDestination] = useState<Destination>({ generation: 0, name: '', problem: '' })
   const [note, hint] = useState('')
   const [manual, setManual] = useState<DictationAction>()
   const [composing, setComposing] = useState(false)
   const [sending, setSending] = useState(false)
   const [wrapped, setWrapped] = useState(false)
   const submitting = useRef(false)
+  const returnKey = useRef<{ generation: number; draft: string } | null>(null)
   const field = () => editor.current!
   const read = () => editor.current?.value ?? ''
   const range = () => ({ start: field().selectionStart, end: field().selectionEnd })
@@ -68,7 +69,7 @@ function Composer() {
   const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy'
   const present = !!draft.trim()
   const canInsert = generation > 0 && !busy && !composing && !sending && present
-  const compact = !wrapped && !voice.expanded && !note && !manual?.review && !action?.review
+  const compact = !wrapped && !voice.expanded && !problem && !note && !manual?.review && !action?.review
 
   useLayoutEffect(() => {
     const area = field()
@@ -77,7 +78,7 @@ function Composer() {
     local.sync()
   }, [draft, local, compact, state.phase, action?.kind])
   useLayoutEffect(() => {
-    if (voice.expanded || note || manual?.review || action?.review) return
+    if (voice.expanded || problem || note || manual?.review || action?.review) return
     const root = card.current!
     const area = field()
     // Measure the same field at its single-row width, including any new selection tools.
@@ -99,14 +100,15 @@ function Composer() {
     resize.observe(root.querySelector('.activity')!)
     window.addEventListener('resize', measure)
     return () => { resize.disconnect(); window.removeEventListener('resize', measure) }
-  }, [draft, voice.expanded, note, manual?.review, action?.review, action?.kind])
+  }, [draft, voice.expanded, problem, note, manual?.review, action?.review, action?.kind, name])
   useLayoutEffect(() => {
     if (voice.expanded || (action && action.kind !== 'selection')) local.clear()
   }, [local, action, voice.expanded])
   useLayoutEffect(() => {
     const observer = new ResizeObserver(() => void native('size', { height: card.current!.offsetHeight }))
     observer.observe(card.current!)
-    listen(setGeneration, () => {
+    listen(next => { setDestination(next); hint('') }, () => {
+      returnKey.current = null
       const active = current.current
       active.cancel()
       active.clearAction()
@@ -115,10 +117,9 @@ function Composer() {
     }, () => {
       if (current.current.state.phase === 'recording') current.current.cancel()
     })
-    void native('ready', { title: t.title, receiver: t.receiver, close: t.close })
+    void native('ready', { title: t.title })
     return () => observer.disconnect()
   }, [local])
-  useLayoutEffect(() => { void native('draft', { present }) }, [present])
 
   function merge() {
     if (marking.current || busy || !read().trim()) return
@@ -131,7 +132,8 @@ function Composer() {
   }
   async function more() {
     const command = await native<string>('menu', { paste: t.paste, close: t.close, merge: t.merge,
-      ready: `${t.ready} · ⇧⌘D ${voice.messages.start}`, sample: t.sample, target: t.target, empty: !read().trim() })
+      ready: `${t.ready} · ⇧⌘D ${voice.messages.start}`, sample: t.sample, copy: t.copy, empty: !read().trim() })
+    if (command === 'copy') void native('copy', { text: read() })
     if (command === 'merge') merge()
     if (command === 'sample' && !read()) replace(t.sample, { start: 0, end: 0 })
   }
@@ -180,7 +182,8 @@ function Composer() {
         autoCorrect="off" autoCapitalize="off" autoComplete="off" onInput={() => {
           if (!replacing.current) { setDraft(read()); hint('') }
         }}
-        onCompositionStart={() => { marking.current = true; setComposing(true) }}
+        onBlur={() => { returnKey.current = null }}
+        onCompositionStart={() => { returnKey.current = null; marking.current = true; setComposing(true) }}
         onCompositionEnd={() => { marking.current = false; setComposing(false); setDraft(read()) }}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || marking.current ||
@@ -188,20 +191,32 @@ function Composer() {
           event.preventDefault()
           if (event.repeat) return
           if (state.phase === 'recording') void voice.stop()
-          else void submit()
+          // Keep keyboard focus here through autorepeat. Returning focus on keydown
+          // could deliver the next repeated Return to a chat application's Send action.
+          else if (canInsert) returnKey.current = { generation, draft }
+        }} onKeyUp={event => {
+          if (event.key !== 'Enter') return
+          const pending = returnKey.current
+          returnKey.current = null
+          if (!event.nativeEvent.isComposing && pending?.generation === generation && pending.draft === draft) void submit()
         }} />
     </div>
-    {note && <div className="note" role="status">{note}</div>}
+    {problem ? <div className="note issue" role="status" data-problem={problem}>
+      <span>{t[problem]}</span>
+      {problem === 'permission' && <button onClick={() => void native('permission')}>{t.settings}</button>}
+      {present && <button onClick={() => void native('copy', { text: read() })}>{t.copy}</button>}
+    </div> : note && <div className="note" role="status">{note}</div>}
     <div className="tools">
       {voice.expanded ? state.phase === 'recording' ? <CaptureRow voice={voice} /> : <VoiceActivity voice={voice} /> : <>
         <button className="round" aria-label={t.more} title={t.more} data-action="more" onMouseDown={e => e.preventDefault()} onClick={more}><Plus size={18} /></button>
         <div className="space" />
+        {name && <bdi className="destination" title={name}>{name}</bdi>}
         <div className="activity">
           <VoiceTrigger voice={localActive ? { ...voice, state: { phase: 'idle', action: manual },
             toggleEdit: local.toggle, review: local.review, apply: local.apply } : voice} />
         </div>
       </>}
-      <button className="round send" aria-label={t.insert} title={`${t.insert} · ${t.ready}`} data-action="insert" data-generation={generation}
+      <button className="round send" aria-label={t.insert} title={`${name || t.insert} · ${t.ready}`} data-action="insert"
         onMouseDown={e => e.preventDefault()} disabled={!canInsert} onClick={submit}><Up size={16} /></button>
     </div>
   </main>

@@ -6,7 +6,7 @@ func fail(_ reason: String) -> Never {
     exit(1)
 }
 
-// The accessory has no app menu. Keep editing shortcuts within the two windows.
+// The accessory has no app menu. Keep editing shortcuts inside the panel.
 @MainActor private func edit(_ event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
     guard modifiers == .command || modifiers == [.command, .shift] else { return false }
@@ -24,23 +24,13 @@ func fail(_ reason: String) -> Never {
     return NSApp.sendAction(action, to: nil, from: nil)
 }
 
-final class ReceiverWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
-    override func cancelOperation(_ sender: Any?) { close() }
-    override func performKeyEquivalent(with event: NSEvent) -> Bool { super.performKeyEquivalent(with: event) || edit(event) }
-}
-
 final class InputPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func performKeyEquivalent(with event: NSEvent) -> Bool { super.performKeyEquivalent(with: event) || edit(event) }
 }
 
-@MainActor final class DesktopInput: NSObject, NSWindowDelegate, NSTextViewDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
-    let target = ReceiverWindow(contentRect: NSMakeRect(0, 0, 872, 110), styleMask: [.borderless, .closable], backing: .buffered, defer: false)
-    let panel = InputPanel(contentRect: NSMakeRect(0, 0, 872, 50), styleMask: [.borderless, .closable], backing: .buffered, defer: false)
-    private let field = ReceiverView(frame: NSMakeRect(0, 0, 872, 110))
-    var receiver: NSTextView { field.text }
+@MainActor final class DesktopInput: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+    let panel = InputPanel(contentRect: NSMakeRect(0, 0, 872, 50), styleMask: [.borderless, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
     let web: WKWebView
     let pipe = HostPipe()
     private let mic = Microphone()
@@ -48,10 +38,9 @@ final class InputPanel: NSPanel {
     private var capturing = false
     private var confirmation: NSAlert?
     private var item: NSStatusItem?
-    private var inserting = false
-    private var hasDraft = false
+    private var shortcut: InputShortcut?
     private(set) var generation = 0
-    private(set) var destination: NSRange?
+    private var destination: Destination?
     private var active = false
     private var ready = false
     private var menuCommand = ""
@@ -67,17 +56,14 @@ final class InputPanel: NSPanel {
         scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: panel.contentView!.bounds, configuration: config)
         super.init()
-        prepare(target, content: field)
         prepare(panel, content: web)
         web.underPageBackgroundColor = .clear
-        target.delegate = self
         panel.delegate = self
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.initialFirstResponder = web
-        field.close.target = self
-        field.close.action = #selector(hide)
-        receiver.delegate = self
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.level = .floating
         scripts.addScriptMessageHandler(self, contentWorld: .page, name: "input")
         web.navigationDelegate = self
         web.loadHTMLString("""
@@ -93,67 +79,27 @@ final class InputPanel: NSPanel {
     func signal(_ type: String, _ value: Any = false) {
         web.callAsyncJavaScript("window.desktopInput.signal(type,value)", arguments: ["type": type, "value": value], in: nil, in: .page, completionHandler: nil)
     }
-    // The destination is always this one test field. Track the caret locally and
-    // pass only a revision to WebKit so a delayed insertion cannot follow a move.
-    private func trackSelection(force: Bool = false) {
-        guard active, !inserting else { return }
-        let range = receiver.hasMarkedText() ? nil : receiver.selectedRange()
-        guard force || range != destination else { return }
-        generation += 1
-        destination = range
-        signal("binding", range == nil ? 0 : generation)
-    }
-    func textDidChange(_ notification: Notification) { trackSelection(force: true) }
-    func textViewDidChangeSelection(_ notification: Notification) { trackSelection() }
-    func windowDidBecomeKey(_ notification: Notification) { trackSelection() }
-    func textView(_ textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        guard textView === receiver, command == #selector(NSResponder.insertNewline(_:)),
-              active, hasDraft, !receiver.hasMarkedText() else { return false }
-        if let event = NSApp.currentEvent, event.type == .keyDown {
-            guard event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty else { return false }
-            if event.isARepeat { return true }
-        }
-        trackSelection()
-        focus()
-        signal("submit", generation)
-        return true
+    private func publish(_ problem: DeliveryProblem? = nil) {
+        signal("binding", ["generation": destination == nil ? 0 : generation,
+                           "name": destination?.name ?? "", "problem": problem?.rawValue ?? ""] as [String: Any])
     }
     @discardableResult func commit(_ text: String, generation expected: Int) -> Bool {
-        guard active, !inserting, generation == expected, let range = destination,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        guard !receiver.hasMarkedText(), receiver.selectedRange() == range else { trackSelection(); return false }
-        let count = (receiver.string as NSString).length
-        inserting = true
-        defer { inserting = false; trackSelection(force: true) }
-        receiver.breakUndoCoalescing()
-        receiver.insertText(text, replacementRange: range)
-        receiver.breakUndoCoalescing()
-        let inserted = NSRange(location: range.location, length: text.utf16.count)
-        let result = receiver.string as NSString
-        guard result.length == count - range.length + inserted.length, result.substring(with: inserted) == text else { return false }
-        let caret = NSRange(location: NSMaxRange(inserted), length: 0)
-        receiver.setSelectedRange(caret)
-        receiver.scrollRangeToVisible(caret)
-        revealTarget()
-        return true
-    }
-    private func revealTarget() {
-        guard test == nil, !target.isVisible else { return }
-        if let screen = panel.screen?.visibleFrame, panel.frame.minY - 12 - target.frame.height < screen.minY {
-            panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: screen.minY + target.frame.height + 12))
+        guard active, generation == expected, let target = destination,
+              test != nil || panel.isKeyWindow, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        destination = nil
+        do {
+            try target.insert(text)
+            return true
+        } catch {
+            publish(error as? DeliveryProblem ?? .uncertain)
+            return false
         }
-        target.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: panel.frame.minY - 12))
-        panel.addChildWindow(target, ordered: .below)
-        target.orderFront(nil)
     }
-    func position(in screen: NSRect) {
+    private func position(in screen: NSRect) {
         let width = min(872, screen.width - 32)
         panel.setContentSize(NSSize(width: width, height: panel.frame.height))
-        target.setContentSize(NSSize(width: width, height: target.frame.height))
-        let x = screen.midX - width / 2
-        let bottom = min(screen.maxY - panel.frame.height, screen.midY + (target.frame.height + 12 - panel.frame.height) / 2)
-        panel.setFrameOrigin(NSPoint(x: x, y: bottom))
-        target.setFrameTopLeftPoint(NSPoint(x: x, y: bottom - 12))
+        let bottom = min(screen.maxY - panel.frame.height, screen.minY + screen.height * 0.22)
+        panel.setFrameOrigin(NSPoint(x: screen.midX - width / 2, y: bottom))
     }
     private func resize(_ height: CGFloat) {
         let next = min(640, max(50, height.rounded(.up)))
@@ -164,43 +110,50 @@ final class InputPanel: NSPanel {
         if let screen { frame.origin.y = max(screen.minY, min(frame.minY, screen.maxY - next)) }
         panel.setFrame(frame, display: true)
         panel.invalidateShadow()
-        target.setFrameTopLeftPoint(NSPoint(x: frame.minX, y: frame.minY - 12))
-    }
-    private func focus() {
-        if test == nil { panel.makeKeyAndOrderFront(nil); panel.makeFirstResponder(web) }
-        signal("focus")
     }
     @objc func open() {
-        guard !active else { focus(); return }
+        guard !active || !panel.isKeyWindow else { hide(); return }
+        if active { hide() }
+        generation += 1
+        active = true
+        do {
+            if let test { destination = try test.capture() } else { destination = try Destination.capture() }
+            publish()
+        } catch {
+            destination = nil
+            publish(error as? DeliveryProblem ?? .unsupported)
+        }
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
             position(in: screen.visibleFrame)
         }
-        active = true
-        if test == nil { NSApp.activate(ignoringOtherApps: true) }
-        let range = receiver.selectedRange()
-        if range.length > 0 && !receiver.hasMarkedText() {
-            receiver.setSelectedRange(NSRange(location: NSMaxRange(range), length: 0))
+        if test == nil {
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(web)
         }
-        trackSelection(force: true)
-        focus()
-        if !receiver.string.isEmpty { revealTarget() }
+        signal("focus")
     }
-    @objc private func hide() { panel.close() }
-    func windowWillClose(_ notification: Notification) {
+    @objc private func hide() {
+        guard active else { return }
         active = false
+        destination = nil
         discard()
         pipe.clear()
-        destination = nil
         signal("hide")
-        if target.parent === panel { panel.removeChildWindow(target) }
         panel.orderOut(nil)
-        target.orderOut(nil)
     }
+    func windowWillClose(_ notification: Notification) { hide() }
     func windowDidResignKey(_ notification: Notification) {
-        if notification.object as? NSWindow === panel && active && capturing {
-            discard()
-            signal("blur")
+        guard active, confirmation == nil, token == nil || capturing else { return }
+        let revision = generation
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.active, self.generation == revision, !self.panel.isKeyWindow else { return }
+            self.hide()
         }
+    }
+    @objc private func changedApp(_ notification: Notification) {
+        guard active, let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.processIdentifier != getpid(), let destination, app.processIdentifier != destination.pid else { return }
+        hide()
     }
     private func discard() {
         token = nil
@@ -255,31 +208,30 @@ final class InputPanel: NSPanel {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let empty = params["empty"] as? Bool == true
-        for key in ["paste", empty ? "sample" : "merge", "target", "ready", "close"] {
+        for key in ["paste", empty ? "sample" : "merge", "copy", "ready", "close"] {
             if key == "ready" || key == "close" { menu.addItem(.separator()) }
             let entry = menu.addItem(withTitle: params[key] as? String ?? "", action: #selector(choose(_:)), keyEquivalent: "")
             entry.representedObject = key
             entry.target = self
-            entry.isEnabled = key != "ready"
+            entry.isEnabled = key != "ready" && !(key == "copy" && empty)
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 8, y: web.bounds.maxY - 6), in: web)
         if menuCommand == "paste" { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) }
-        if menuCommand == "target" { revealTarget(); target.makeKeyAndOrderFront(nil); target.makeFirstResponder(receiver) }
         if menuCommand == "close" { hide() }
         return menuCommand
     }
     private func loaded(_ params: [String: Any]) {
         ready = true
         panel.title = params["title"] as? String ?? "DSH"
-        target.title = params["receiver"] as? String ?? "DSH"
-        field.label.stringValue = target.title
-        receiver.setAccessibilityLabel(target.title)
-        field.close.setAccessibilityLabel(params["close"] as? String)
         if let test { Task { await test.run(self) }; return }
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let icon = status.button else { fail("Menu bar unavailable") }
         icon.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: panel.title)
-        icon.toolTip = panel.title
+        let shortcut = InputShortcut { [weak self] in self?.open() }
+        self.shortcut = shortcut
+        icon.toolTip = shortcut.register() ? panel.title + " · ⌃⌥Space" : panel.title
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changedApp(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         icon.target = self
         icon.action = #selector(open)
         item = status
@@ -296,14 +248,22 @@ final class InputPanel: NSPanel {
         case "size": if let height = params["height"] as? Double { resize(height) }
         case "discard": if key == token { discard() }
         case "cancel": pipe.cancel(id)
-        case "draft": hasDraft = params["present"] as? Bool == true
         case _ where !active: reply(nil, "cancelled"); return
         case "close": hide()
         case "drag": if let event = NSApp.currentEvent, event.type == .leftMouseDown { panel.performDrag(with: event) }
         case "insert":
             guard let generation = params["generation"] as? Int, let text = params["text"] as? String else { reply(false, nil); return }
-            reply(commit(text, generation: generation), nil)
+            let inserted = commit(text, generation: generation)
+            reply(inserted, nil)
+            if inserted { hide() }
             return
+        case "permission" where test == nil && !AXIsProcessTrusted():
+            hide()
+            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
         case "copy" where test == nil:
             if let text = params["text"] as? String { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
         case "menu" where test == nil: reply(menu(params), nil); return
