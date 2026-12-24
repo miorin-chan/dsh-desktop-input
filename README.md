@@ -29,7 +29,8 @@ Typing and local acronym merging work without a microphone or a model.
    After a successful insertion the editor closes and focus returns to the app.
    Press Esc while editing to hide the editor and keep the draft.
 
-After switching apps, open the editor again at the new destination.
+In DSH Desktop, the floating editor closes before inserting text into the chat draft.
+You decide when to send it. After switching apps, open the editor again at the new destination.
 Password fields, terminal apps and some custom editors are unsupported.
 If permission is missing, the destination is uncertain or insertion fails, the draft stays available to copy manually.
 The plugin never reads the entire document, simulates a send keystroke or pastes automatically.
