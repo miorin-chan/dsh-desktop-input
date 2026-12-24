@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  --panel: light-dark(#fff, #2c2c2e);
+  --blue: light-dark(#4176e6, #7aaaff);
+  --stroke: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  --dsw-specific-selector: light-dark(#f5f6f7, #353638);
+  --dsw-alias-label-primary: light-dark(#0f1115, #f9fafb);
+  --dsw-alias-label-secondary: light-dark(#61666b, #cfd3d6);
+  --dsw-alias-label-tertiary: light-dark(#81858c, #adb2b8);
+  --dsw-alias-interactive-bg-hover: light-dark(rgb(38 49 72 / 6%), rgb(255 255 255 / 8%));
+  --dsw-alias-bg-layer-2: light-dark(#fff, #39393c);
+  --dsw-alias-state-warn-primary: light-dark(#a9680b, #ffbf5c);
+  --dsw-alias-file-diff-added-marker: light-dark(#008942, #70df98);
+  --dsw-alias-file-diff-added-bg: light-dark(#e3fae9, #18462f);
+  --dsw-alias-file-diff-deleted-marker: light-dark(#c03543, #ff979f);
+  --dsw-alias-file-diff-deleted-bg: light-dark(#ffeded, #522931);
+  --dsw-elevation-prominent: 0 2px 12px #0002, 0 0 0 1px var(--stroke);
+  color: var(--dsw-alias-label-primary);
+  user-select: none;
+  -webkit-user-select: none;
+}
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; }
+main {
+  padding: 8px 0 0; container-type: inline-size; background: var(--panel);
+  border-radius: 28px; corner-shape: superellipse(1.5); box-shadow: inset 0 0 0 1px var(--stroke);
+}
+.editor { position: relative; margin-right: 4px; }
+textarea {
+  display: block; resize: none; outline: none; border: 0; margin: 0;
+  width: 100%; min-height: 36px; max-height: 336px; padding: 4px 8px 0 14px;
+  font: 400 14px/24px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  background: transparent; color: inherit; caret-color: var(--blue);
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto;
+  user-select: text; -webkit-user-select: text;
+}
+textarea::placeholder { color: var(--dsw-alias-label-tertiary); }
+/* The shared layer snapshots the editor's computed color on mount. Keep that
+   color live when macOS changes appearance during a review. */
+[data-voice-review] { color: var(--dsw-alias-label-primary) !important; }
+.tools, .activity, .capture, button { display: flex; align-items: center; }
+.tools { gap: 12px; padding: 16px 8px 8px; min-height: 58px; }
+.space { flex: 1; height: 32px; }
+.activity { gap: 4px; }
+.capture { flex: 1; min-width: 0; min-height: 34px; gap: 12px; }
+.elapsed { font-variant-numeric: tabular-nums; }
+.wave { flex: 1; width: 0; height: 24px; min-width: 24px; display: block; }
+.note, .capture, details { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.note { margin: 4px 14px 0; }
+button {
+  appearance: none; flex: none; border: 0; border-radius: 6px; justify-content: center; height: 28px;
+  color: inherit; font: 400 13px/20px -apple-system, sans-serif; background: transparent;
+  cursor: pointer; gap: 5px; padding: 0 8px;
+}
+button:disabled { cursor: default; opacity: .4; }
+button:hover:not(:disabled), button[aria-pressed=true], button[data-voice-action=done] { background: var(--dsw-alias-interactive-bg-hover); }
+button:active:not(:disabled) { opacity: .7; }
+:focus-visible:not(textarea) { outline: 2px solid var(--blue); outline-offset: 1px; }
+.round { width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--dsw-specific-selector); }
+.target { display: flex; align-items: center; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 500; padding-inline: 6px 4px; }
+button.target { color: var(--blue); }
+.target span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.target svg { flex: none; }
+.send { color: #fff; background: var(--blue); transition: background-color .1s; }
+.send:hover:not(:disabled) { background: light-dark(#7aaaff, #4176e6); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); animation: pulse 1.3s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+@container (width <= 560px) { .tools { gap: 8px; } .target { max-width: calc(100% - 226px); } }
+@container (width <= 400px) { .target span { display: none; } }
+/* An independent window has no space above its first line. Reserve space below
+   the edit for the shared review popover, without moving the underlying text. */
+[popover][role=tooltip] { bottom: clamp(6px, 8vh, 40px) !important; max-height: calc(100vh - 44px); overflow: auto; pointer-events: auto !important; }
+[data-voice-activity] { flex: 1; }
+[data-voice-activity] details { max-height: 120px; overflow: auto; }
+summary { cursor: pointer; }

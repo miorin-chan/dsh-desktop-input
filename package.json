@@ -26,6 +26,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "THIRD-PARTY-NOTICES.md",
     "README.md",
     "AGENTS.md",
     "AGENTS.local.md",
@@ -40,7 +41,9 @@
   },
   "dsh": {
     "bundle": {
-      "platforms": ["darwin"],
+      "platforms": [
+        "darwin"
+      ],
       "patch": "./cordis.patch.yml"
     }
   },
@@ -60,7 +63,11 @@
     "@miorin/dsh-voice-dictation": "link:../../packages/dsh-voice-dictation",
     "@miorin/text-morphisms": "link:../../packages/text-morphisms",
     "@types/node": "22.20.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.7.3"
   }
 }
