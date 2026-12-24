@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { observeLocale, readLocalePreference, type SettingsEntry } from '../src/host/locale.ts'
+import { observeLocale, readLocalePreference } from '../src/host/locale.ts'
 import { labelsFor, resolveLanguage } from '../src/panel/labels.ts'
 
-function settingsWith(entries: readonly SettingsEntry[]) {
+function settingsWith(entries: readonly { readonly ns: string; readonly value?: unknown }[]) {
   return { describe: () => entries }
 }
 
@@ -36,7 +36,7 @@ test('observeLocale reads initial preference, tracks live updates, deduplicates,
   observeLocale(ctx, next => seen.push(next))
   assert.deepEqual(seen, [])
 
-  let entries: readonly SettingsEntry[] = [{ ns: 'locale', value: { preference: 'zh' } }]
+  let entries: readonly { readonly ns: string; readonly value?: unknown }[] = [{ ns: 'locale', value: { preference: 'zh' } }]
   let failDescribe = false
   ctx.provide('settings', {
     describe() {

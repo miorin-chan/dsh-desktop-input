@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPassageRefinement, insertTranscript, type DraftRange, type DictationAction } from '@miorin/dsh-voice-dictation'
-import { canStartDictation, currentAutoDictate, currentLabels, currentLanguage, listen, native, runtime, type Destination } from './bridge.js'
+import { currentAutoDictate, currentLabels, currentLanguage, listen, native, runtime, startAutoDictation, type Destination } from './bridge.js'
 import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
 import { labelsFor, type Language } from './labels.js'
 import { localPlan } from './local.js'
@@ -138,15 +138,11 @@ function Composer() {
       if (current.current.state.phase === 'recording') current.current.cancel()
     }, setLanguage, canDictate => {
       const epoch = ++openEpoch.current
-      if (!canDictate || !currentAutoDictate() || marking.current || submitting.current) return
-      const active = current.current
-      if (read().trim() || !active.available || active.busy || active.expanded) return
-      void canStartDictation().then(ready => {
-        if (!ready || openEpoch.current !== epoch || marking.current || submitting.current) return
-        const liveVoice = current.current
-        if (read().trim() || !liveVoice.available || liveVoice.busy || liveVoice.expanded) return
-        void liveVoice.start()
-      })
+      const eligible = () => openEpoch.current === epoch && !marking.current && !submitting.current && !read().trim()
+        && current.current.available && !current.current.busy && !current.current.expanded
+      if (canDictate && currentAutoDictate() && eligible()) {
+        void startAutoDictation(eligible, () => current.current.start())
+      }
     })
     void native('ready', { title: currentLabels().title })
     return () => observer.disconnect()

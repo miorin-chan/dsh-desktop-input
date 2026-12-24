@@ -28,17 +28,22 @@ export const currentLabels = (): Labels => labelsFor(activeLanguage)
 export const currentAutoDictate = (): boolean => autoDictate
 const currentMessages = () => voiceMessages(activeLanguage)
 
-export async function canStartDictation(): Promise<boolean> {
-  try {
-    const result = await native<SpeechRemoteResult<SpeechCatalog>>('catalog')
-    if (!result?.ok) return false
-    const provider = result.value.providers.find(p => p.id === result.value.selection.providerId)
-    return !!provider
-      && (provider.location === 'cloud' || provider.location === 'host-local')
-      && ['ready', 'standby', 'waking'].includes(provider.preparation.phase)
-  } catch {
-    return false
-  }
+let prefetched: SpeechRemoteResult<SpeechCatalog> | undefined
+async function loadCatalog() {
+  const result = await native<SpeechRemoteResult<SpeechCatalog>>('catalog')
+  if (result.ok) duration = result.value.maxDurationSeconds
+  const provider = result.ok ? result.value.providers.find(p => p.id === result.value.selection.providerId) : undefined
+  cloudProviderName = provider?.location === 'cloud' ? provider.name : ''
+  return result
+}
+
+export async function startAutoDictation(eligible: () => boolean, start: () => Promise<void>): Promise<void> {
+  const result = await loadCatalog().catch(() => undefined)
+  const provider = result?.ok ? result.value.providers.find(p => p.id === result.value.selection.providerId) : undefined
+  if (!provider || (provider.location !== 'cloud' && provider.location !== 'host-local')
+    || !['ready', 'standby', 'waking'].includes(provider.preparation.phase) || !eligible()) return
+  prefetched = result
+  try { await start() } finally { prefetched = undefined }
 }
 let serial = 0
 export function native<T = void>(method: string, params: object = {}, signal?: AbortSignal): Promise<T> {
@@ -92,12 +97,10 @@ function capture(): VoiceRecordingHandle {
 
 export const runtime = new VoiceRuntime(capture)
 runtime.attach({
-  async catalog() {
-    const result = await native<SpeechRemoteResult<SpeechCatalog>>('catalog')
-    if (result.ok) duration = result.value.maxDurationSeconds
-    const provider = result.ok ? result.value.providers.find(p => p.id === result.value.selection.providerId) : undefined
-    cloudProviderName = provider?.location === 'cloud' ? provider.name : ''
-    return result
+  catalog() {
+    const cached = prefetched
+    prefetched = undefined
+    return cached ? Promise.resolve(cached) : loadCatalog()
   },
   transcribe: (params, signal) => native('transcribe', params, signal),
 })

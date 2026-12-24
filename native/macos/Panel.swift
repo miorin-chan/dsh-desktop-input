@@ -40,8 +40,6 @@ final class InputPanel: NSPanel {
     private var item: NSStatusItem?
     private var shortcut: InputShortcut?
     private var shortcutRegistered = false
-    private var pendingLocale: Any?
-    private var pendingAutoDictate: Bool?
     private(set) var generation = 0
     private var destination: Destination?
     private var returningFocus = false
@@ -91,14 +89,9 @@ final class InputPanel: NSPanel {
     }
     private func handleEvent(_ event: String, _ value: Any) {
         switch event {
-        case "locale":
-            let normalized: Any = (value as? String) ?? NSNull()
-            if ready { signal("locale", normalized) } else { pendingLocale = normalized }
-        case "autoDictate":
-            guard let enabled = value as? Bool else { return }
-            if ready { signal("autoDictate", enabled) } else { pendingAutoDictate = enabled }
-        default:
-            break
+        case "locale": signal("locale", (value as? String) ?? NSNull())
+        case "autoDictate": if let enabled = value as? Bool { signal("autoDictate", enabled) }
+        default: break
         }
     }
     private func applyTitle(_ title: String) {
@@ -279,14 +272,6 @@ final class InputPanel: NSPanel {
     private func loaded(_ params: [String: Any]) {
         ready = true
         applyTitle(params["title"] as? String ?? "DSH")
-        if let pending = pendingLocale {
-            pendingLocale = nil
-            signal("locale", pending)
-        }
-        if let pending = pendingAutoDictate {
-            pendingAutoDictate = nil
-            signal("autoDictate", pending)
-        }
         if let test { Task { await test.run(self) }; return }
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let icon = status.button else { fail("Menu bar unavailable") }
