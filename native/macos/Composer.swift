@@ -46,8 +46,6 @@ final class ReceiverView: NSView {
         text.isAutomaticTextReplacementEnabled = false
         text.isAutomaticSpellingCorrectionEnabled = false
         text.font = .systemFont(ofSize: 14)
-        text.string = "[ … ]"
-        text.setSelectedRange(NSRange(location: 2, length: 1))
         scroll.documentView = text
         label.font = .systemFont(ofSize: 12)
         label.textColor = .secondaryLabelColor

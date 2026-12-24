@@ -17,7 +17,10 @@ export const Target = icon('M2 4h16v12H2zM5 8h.1m3.2 0h.1m3.2 0h.1m3.2 0h.1M7 12
 
 const ui: VoicePrimitives = {
   Button: ({ size, style, ...props }) => <button {...props} style={style} />,
-  Tooltip: ({ label, children }) => React.cloneElement(children as React.ReactElement<{ title?: string }>, { title: label }),
+  Tooltip: ({ label, children }) => {
+    const child = children as React.ReactElement<{ title?: string; 'data-voice-action'?: string }>
+    return React.cloneElement(child, { title: child.props['data-voice-action'] === 'start' ? `${label} · ⇧⌘D` : label })
+  },
   StateDot: () => <i className="dot" aria-hidden="true" />,
   IconCheckOutlineRegular: icon('M3 11l4.5 4.5L17 5'),
   IconRefreshOutlineRegular: icon('M17 4v5h-5M17 9a7 7 0 1 0-1 5'),
@@ -50,7 +53,9 @@ export function CaptureRow({ voice }: { voice: VoiceView }) {
     const unsubscribe = observeMeter(() => {
       if (reduced.matches && performance.now() - last < 250) return
       last = performance.now()
-      const peak = 1 + 17 * Math.min(1, Math.max(0, state.recording.amplitude()) * 5)
+      // Lift soft speech and keep the line flat below the noise floor.
+      const rms = Math.max(0, state.recording.amplitude() - .003)
+      const peak = 1 + 17 * Math.min(1, Math.sqrt(rms / .135))
       if (reduced.matches) history.fill(peak)
       else {
         history.copyWithin(0, 1)
@@ -69,13 +74,12 @@ export function CaptureRow({ voice }: { voice: VoiceView }) {
     <button className="round" data-voice-action="cancel" title={m.cancel} aria-label={m.cancel} onClick={voice.cancel}>
       <ui.IconCloseOutlineRegular size={14} />
     </button>
-    {state.cloud && <span>{m.cloud}</span>}
-    <span className="elapsed">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
+    <span className="elapsed">{state.cloud && `${m.cloud} · `}{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
     <svg ref={svg} role="img" aria-label={m.recording} viewBox="0 0 640 40" preserveAspectRatio="none" className="wave">
       {Array.from({ length: 80 }, (_, i) => <line key={i} x1={8 * i + 4} x2={8 * i + 4} y1={19} y2={21}
-        stroke="currentColor" strokeWidth="3" strokeLinecap="round" opacity={.25 + i / 120} />)}
+        stroke="currentColor" strokeWidth="3" strokeLinecap="round" opacity={.28 + i / 120} />)}
     </svg>
-    <button className="round" ref={stop} data-voice-action="stop" title={m.stop} aria-label={m.stop} onClick={voice.stop}>
+    <button className="round" ref={stop} data-voice-action="stop" title={`${m.stop} · ↵`} aria-label={m.stop} onClick={voice.stop}>
       <ui.IconStopFillRegular size={14} />
     </button>
   </div>

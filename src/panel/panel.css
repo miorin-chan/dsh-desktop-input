@@ -44,10 +44,19 @@ textarea::placeholder { color: var(--dsw-alias-label-tertiary); }
 .space { flex: 1; height: 32px; }
 .activity { gap: 4px; }
 .capture { flex: 1; min-width: 0; min-height: 34px; gap: 12px; }
-.elapsed { font-variant-numeric: tabular-nums; }
-.wave { flex: 1; width: 0; height: 24px; min-width: 24px; display: block; }
+.elapsed { position: absolute; right: 16px; top: 15px; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-tertiary); }
+main.recording .editor { margin-right: 120px; }
+.wave { flex: 1; width: 0; height: 25px; min-width: 24px; display: block; }
 .note, .capture, details { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
 .note { margin: 4px 14px 0; }
+.capture button { color: var(--dsw-alias-label-primary); }
+main.compact { display: flex; position: relative; min-height: 50px; align-items: center; padding: 9px; gap: 10px; }
+.compact .tools { display: contents; }
+.compact .space, .compact .activity:empty { display: none; }
+.compact [data-action=more] { order: -1; }
+.compact .editor { flex: 1; min-width: 0; margin: 0; }
+.compact textarea { min-height: 28px; padding: 2px 0; overflow-y: hidden; }
+main:not(.compact) { position: relative; }
 button {
   appearance: none; flex: none; border: 0; border-radius: 6px; justify-content: center; height: 28px;
   color: inherit; font: 400 13px/20px -apple-system, sans-serif; background: transparent;

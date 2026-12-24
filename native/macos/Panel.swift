@@ -37,9 +37,9 @@ final class InputPanel: NSPanel {
 }
 
 @MainActor final class DesktopInput: NSObject, NSWindowDelegate, NSTextViewDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
-    let target = ReceiverWindow(contentRect: NSMakeRect(0, 0, 560, 126), styleMask: [.borderless, .closable], backing: .buffered, defer: false)
-    let panel = InputPanel(contentRect: NSMakeRect(0, 0, 560, 100), styleMask: [.borderless, .closable], backing: .buffered, defer: false)
-    private let field = ReceiverView(frame: NSMakeRect(0, 0, 560, 126))
+    let target = ReceiverWindow(contentRect: NSMakeRect(0, 0, 872, 110), styleMask: [.borderless, .closable], backing: .buffered, defer: false)
+    let panel = InputPanel(contentRect: NSMakeRect(0, 0, 872, 50), styleMask: [.borderless, .closable], backing: .buffered, defer: false)
+    private let field = ReceiverView(frame: NSMakeRect(0, 0, 872, 110))
     var receiver: NSTextView { field.text }
     let web: WKWebView
     let pipe = HostPipe()
@@ -48,8 +48,8 @@ final class InputPanel: NSPanel {
     private var capturing = false
     private var confirmation: NSAlert?
     private var item: NSStatusItem?
-    private var firstOpen = true
-    private var generation = 0
+    private var resumeCaret: NSRange?
+    private(set) var generation = 0
     private(set) var destination: NSRange?
     private var active = false
     private var ready = false
@@ -96,9 +96,11 @@ final class InputPanel: NSPanel {
     }
     private func announce(_ state: String) {
         generation += 1
+        field.bind.isHidden = state == "bound"
         signal("binding", ["generation": generation, "state": state])
     }
     private func invalidate() {
+        resumeCaret = nil
         guard destination != nil else { return }
         destination = nil
         announce("stale")
@@ -111,24 +113,52 @@ final class InputPanel: NSPanel {
         announce("bound")
         focus()
     }
-    func commit(_ text: String, generation expected: Int) {
+    @discardableResult func commit(_ text: String, generation expected: Int) -> Bool {
         guard active, generation == expected, let range = destination,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        guard !receiver.hasMarkedText(), receiver.selectedRange() == range else { invalidate(); return }
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard !receiver.hasMarkedText(), receiver.selectedRange() == range else { invalidate(); return false }
+        let count = (receiver.string as NSString).length
         destination = nil
+        receiver.breakUndoCoalescing()
         receiver.insertText(text, replacementRange: range)
-        receiver.scrollRangeToVisible(receiver.selectedRange())
-        announce("inserted")
-        if test == nil { target.makeKeyAndOrderFront(nil); target.makeFirstResponder(receiver) }
+        receiver.breakUndoCoalescing()
+        let inserted = NSRange(location: range.location, length: text.utf16.count)
+        let result = receiver.string as NSString
+        guard result.length == count - range.length + inserted.length, result.substring(with: inserted) == text else {
+            announce("stale")
+            return false
+        }
+        let caret = NSRange(location: NSMaxRange(inserted), length: 0)
+        receiver.setSelectedRange(caret)
+        receiver.scrollRangeToVisible(caret)
+        revealTarget()
+        // Renew the one-use binding only at the caret produced by this exact insertion.
+        if receiver.selectedRange() == caret && !receiver.hasMarkedText() {
+            destination = caret
+            announce("bound")
+        } else { announce("stale") }
+        return true
+    }
+    private func revealTarget() {
+        guard test == nil, !target.isVisible else { return }
+        if let screen = panel.screen?.visibleFrame, panel.frame.minY - 12 - target.frame.height < screen.minY {
+            panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: screen.minY + target.frame.height + 12))
+        }
+        target.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: panel.frame.minY - 12))
+        panel.addChildWindow(target, ordered: .below)
+        target.orderFront(nil)
     }
     func position(in screen: NSRect) {
-        let x = screen.midX - panel.frame.width / 2
+        let width = min(872, screen.width - 32)
+        panel.setContentSize(NSSize(width: width, height: panel.frame.height))
+        target.setContentSize(NSSize(width: width, height: target.frame.height))
+        let x = screen.midX - width / 2
         let bottom = min(screen.maxY - panel.frame.height, screen.midY + (target.frame.height + 12 - panel.frame.height) / 2)
         panel.setFrameOrigin(NSPoint(x: x, y: bottom))
         target.setFrameTopLeftPoint(NSPoint(x: x, y: bottom - 12))
     }
     private func resize(_ height: CGFloat) {
-        let next = min(640, max(100, height.rounded(.up)))
+        let next = min(640, max(50, height.rounded(.up)))
         guard next != panel.frame.height else { return }
         var frame = panel.frame
         frame.size.height = next
@@ -136,25 +166,32 @@ final class InputPanel: NSPanel {
         if let screen { frame.origin.y = max(screen.minY, min(frame.minY, screen.maxY - next)) }
         panel.setFrame(frame, display: true)
         panel.invalidateShadow()
-        if let screen, panel.frame.intersects(target.frame) { position(in: screen) }
+        target.setFrameTopLeftPoint(NSPoint(x: frame.minX, y: frame.minY - 12))
     }
     private func focus() {
         if test == nil { panel.makeKeyAndOrderFront(nil); panel.makeFirstResponder(web) }
         signal("focus")
     }
     @objc func open() {
-        if !active, let screen = (target.screen ?? NSScreen.main)?.visibleFrame { position(in: screen) }
+        guard !active else { focus(); return }
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
+            position(in: screen.visibleFrame)
+        }
         active = true
-        if test == nil { NSApp.activate(ignoringOtherApps: true); target.makeKeyAndOrderFront(nil) }
-        if firstOpen { firstOpen = false; bindTarget() } else { focus() }
+        if test == nil { NSApp.activate(ignoringOtherApps: true) }
+        if generation == 0 || resumeCaret == receiver.selectedRange() { bindTarget() } else { focus() }
+        if !receiver.string.isEmpty || destination == nil { revealTarget() }
     }
     @objc private func hide() { panel.close() }
     func windowWillClose(_ notification: Notification) {
         active = false
         discard()
         pipe.clear()
+        let previous = destination
         invalidate()
+        resumeCaret = previous?.length == 0 ? previous : nil
         signal("hide")
+        if target.parent === panel { panel.removeChildWindow(target) }
         panel.orderOut(nil)
         target.orderOut(nil)
     }
@@ -217,7 +254,7 @@ final class InputPanel: NSPanel {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let empty = params["empty"] as? Bool == true
-        for key in ["paste", empty ? "sample" : "merge", "ready", "close"] {
+        for key in ["paste", empty ? "sample" : "merge", "target", "ready", "close"] {
             if key == "ready" || key == "close" { menu.addItem(.separator()) }
             let entry = menu.addItem(withTitle: params[key] as? String ?? "", action: #selector(choose(_:)), keyEquivalent: "")
             entry.representedObject = key
@@ -226,6 +263,7 @@ final class InputPanel: NSPanel {
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 8, y: web.bounds.maxY - 6), in: web)
         if menuCommand == "paste" { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) }
+        if menuCommand == "target" { revealTarget(); target.makeKeyAndOrderFront(nil); target.makeFirstResponder(receiver) }
         if menuCommand == "close" { hide() }
         return menuCommand
     }
@@ -263,7 +301,9 @@ final class InputPanel: NSPanel {
         case "bind": bindTarget()
         case "drag": if let event = NSApp.currentEvent, event.type == .leftMouseDown { panel.performDrag(with: event) }
         case "insert":
-            if let generation = params["generation"] as? Int, let text = params["text"] as? String { commit(text, generation: generation) }
+            guard let generation = params["generation"] as? Int, let text = params["text"] as? String else { reply(false, nil); return }
+            reply(commit(text, generation: generation), nil)
+            return
         case "copy" where test == nil:
             if let text = params["text"] as? String { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
         case "menu" where test == nil: reply(menu(params), nil); return

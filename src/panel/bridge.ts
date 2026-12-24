@@ -87,7 +87,7 @@ runtime.setRefinementPlan(async (_, signal) => {
   }
 })
 
-export type Binding = { generation: number; state: 'bound' | 'stale' | 'inserted' }
+export type Binding = { generation: number; state: 'bound' | 'stale' }
 export function listen(binding: (value: Binding) => void, hide: () => void, blur: () => void) {
   window.desktopInput = { signal(type, value) {
     const data = value as { token: number; level: number }
