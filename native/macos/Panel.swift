@@ -7,7 +7,7 @@ func fail(_ reason: String) -> Never {
 }
 
 // The accessory has no app menu. Keep editing shortcuts inside the panel.
-@MainActor private func edit(_ event: NSEvent) -> Bool {
+@MainActor private func edit(_ event: NSEvent, in window: NSWindow) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
     guard modifiers == .command || modifiers == [.command, .shift] else { return false }
     let action: Selector
@@ -18,15 +18,18 @@ func fail(_ reason: String) -> Never {
     case ("x", false): action = #selector(NSText.cut(_:))
     case ("z", false): action = Selector(("undo:"))
     case ("z", true): action = Selector(("redo:"))
-    case ("w", false): event.window?.close(); return true
+    case ("w", false): window.close(); return true
     default: return false
     }
     return NSApp.sendAction(action, to: nil, from: nil)
+        || (window.firstResponder?.tryToPerform(action, with: nil) ?? false)
 }
 
 final class InputPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override func performKeyEquivalent(with event: NSEvent) -> Bool { super.performKeyEquivalent(with: event) || edit(event) }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        edit(event, in: self) || super.performKeyEquivalent(with: event)
+    }
 }
 
 enum TriggerRole: String {
@@ -48,7 +51,7 @@ enum TriggerRole: String {
     private var destination: Destination?
     private var returningFocus = false
     private var pendingWarning: DeliveryProblem?
-    private var active = false
+    private(set) var active = false
     private var ready = false
     private var menuCommand = ""
     let test: Exercise?
@@ -67,8 +70,12 @@ enum TriggerRole: String {
         scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: panel.contentView!.bounds, configuration: config)
         super.init()
+        // WebKit registers undo steps over XPC outside NSEvent dispatch; wake NSApp once so NSUndoManager closes the group.
+        NotificationCenter.default.addObserver(self, selector: #selector(undoGroupOpened(_:)),
+            name: .NSUndoManagerDidOpenUndoGroup, object: nil)
         pipe.onEvent = { [weak self] event, value in self?.handleEvent(event, value) }
         prepare(panel, content: web)
+        panel.makeFirstResponder(web)
         web.underPageBackgroundColor = .clear
         panel.delegate = self
         panel.isFloatingPanel = true
@@ -257,6 +264,12 @@ enum TriggerRole: String {
             guard let self, self.active, self.generation == revision, !self.panel.isKeyWindow else { return }
             self.hide()
         }
+    }
+    @objc private func undoGroupOpened(_ notification: Notification) {
+        guard let manager = web.undoManager, notification.object as AnyObject? === manager, manager.groupingLevel == 1,
+              let wake = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
+                  timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { return }
+        NSApp.postEvent(wake, atStart: false)
     }
     @objc private func changedApp(_ notification: Notification) {
         shortcut?.refreshPermissions()

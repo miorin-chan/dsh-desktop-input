@@ -53,6 +53,20 @@ function Composer() {
     }
     return result
   }
+  function clearDraft() {
+    if (marking.current || !editor.current) return
+    const area = field()
+    if (!area.value) return
+    area.focus({ preventScroll: true })
+    area.setSelectionRange(0, area.value.length)
+    // Keep one WebKit undo transaction so Command+Z restores the deleted draft.
+    if (!document.execCommand('delete', false) && area.value) {
+      area.setRangeText('', 0, area.value.length, 'end')
+    }
+    setPendingClose(false)
+    setDraft(area.value)
+    hint('')
+  }
   const local = useMemo(() => createPassageRefinement(() => ({
     readDraft: () => ({ text: read() }), isLocked: () => marking.current,
     replace(text, span) {
@@ -270,17 +284,20 @@ function Composer() {
     const ok = await submit()
     if (!ok) void native('beep')
   }
-  return <main ref={card} className={compact ? (hideEditor ? 'compact active' : 'compact') : state.phase} onMouseDown={event => {
-    if (event.button === 0 && event.target instanceof Element && event.target.matches('main, .tools, .space, .capture, .wave, .wave line')) void native('drag')
-  }} onKeyDownCapture={event => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229 || marking.current) return
-    if (event.key === 'Escape' && !event.repeat) setPendingClose(false)
+  const onKeyDownCaptureRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  onKeyDownCaptureRef.current = event => {
+    if (event.isComposing || event.keyCode === 229 || marking.current) return
+    if (event.key === 'Escape' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      setPendingClose(false)
+    }
     if (event.key === 'Enter' && event.repeat) {
       event.preventDefault()
       event.stopPropagation()
     }
-  }} onKeyDown={event => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229 || marking.current) return
+  }
+  const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  onKeyDownRef.current = event => {
+    if (event.isComposing || event.keyCode === 229 || marking.current) return
     if (event.metaKey && event.shiftKey && !event.ctrlKey && !event.altKey && event.code === 'KeyD') {
       event.preventDefault()
       if (event.repeat || sending) return
@@ -289,12 +306,35 @@ function Composer() {
       else if (state.phase === 'idle' && !busy && voice.available) void voice.start()
       return
     }
-    if (event.key === 'Escape' && !event.defaultPrevented && !voice.expanded && !manual?.review && !action?.review) {
+    if (event.key === 'Escape' && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
       event.preventDefault()
+      if (event.repeat || sending) return
       setPendingClose(false)
-      if (action?.kind === 'busy') voice.apply()
-      else void native('close')
+      if (manual?.review) { local.review(false); field().focus({ preventScroll: true }); return }
+      if (action?.review) { voice.review(false); field().focus({ preventScroll: true }); return }
+      if (voice.expanded) {
+        if (state.phase === 'refining') voice.keepOriginal()
+        else voice.cancel()
+        return
+      }
+      if (localActive && manual?.kind === 'busy') { void local.apply(); return }
+      if (action?.kind === 'busy') { voice.apply(); return }
+      if (read()) { clearDraft(); return }
+      void native('close')
     }
+  }
+  useLayoutEffect(() => {
+    const capture = (event: KeyboardEvent) => onKeyDownCaptureRef.current(event)
+    const bubble = (event: KeyboardEvent) => onKeyDownRef.current(event)
+    window.addEventListener('keydown', capture, true)
+    window.addEventListener('keydown', bubble)
+    return () => {
+      window.removeEventListener('keydown', capture, true)
+      window.removeEventListener('keydown', bubble)
+    }
+  }, [])
+  return <main ref={card} className={compact ? (hideEditor ? 'compact active' : 'compact') : state.phase} onMouseDown={event => {
+    if (event.button === 0 && event.target instanceof Element && event.target.matches('main, .tools, .space, .capture, .wave, .wave line')) void native('drag')
   }}>
     <div className="editor">
       <textarea aria-label={t.draft} placeholder={t.placeholder} ref={editor} spellCheck={false} rows={1} readOnly={sending}

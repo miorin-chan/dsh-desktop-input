@@ -106,6 +106,24 @@ import WebKit
         _ = try await js("{\(code)}; void 0")
         try await Task.sleep(for: .milliseconds(35))
     }
+    private func editShortcut(_ key: String, shift: Bool = false) async throws {
+        guard let ui else { fail("No UI") }
+        if key == "z" {
+            for _ in 0..<80 {
+                let ready = (shift ? ui.web.undoManager?.canRedo : ui.web.undoManager?.canUndo) == true
+                    && ui.web.undoManager?.groupingLevel == 0
+                if ready { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        guard let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : [.command],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: ui.panel.windowNumber,
+            context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 6
+        ), ui.panel.performKeyEquivalent(with: event) else {
+            fail("Edit shortcut \(shift ? "Shift+" : "")Command+\(key) was not handled")
+        }
+    }
     private func frame(_ name: String) async throws {
         guard let ui, let output else { return }
         let image = try await ui.web.takeSnapshot(configuration: nil)
@@ -180,6 +198,8 @@ import WebKit
             window.click = name => q(`[data-voice-action="${name}"],[data-action="${name}"]`).click()
             window.key = (type,opts) => area.dispatchEvent(new KeyboardEvent(type, {key:'Enter',bubbles:true,cancelable:true,...opts}))
             window.enter = opts => { key('keydown',opts); key('keyup',opts) }
+            window.esc = (opts = {}, target = area) => target.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',code:'Escape',bubbles:true,cancelable:true,...opts}))
+            window.typeText = text => { area.focus(); document.execCommand('insertText', false, text) }
             window.dictate = () => area.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyD',metaKey:true,shiftKey:true,bubbles:true,cancelable:true}))
             """)
             try await expect("q('[data-action=insert]').disabled && q('[data-voice-action=start]')")
@@ -484,6 +504,61 @@ import WebKit
             try await Task.sleep(for: .milliseconds(80))
             guard delivered.isEmpty else { fail("Dictation did not disarm toggle auto-close") }
             input.hide()
+            // Escape clears non-empty drafts as one undoable WebKit delete edit before closing on empty.
+            input.signal("autoDictate", false)
+            try await Task.sleep(for: .milliseconds(30))
+            try await act("set('')")
+            input.open()
+            guard input.active else { fail("Panel did not open for Escape tests") }
+            try await act("typeText('第一行\\n'); typeText('第二行')")
+            try await expect("area.value === '第一行\\n第二行' && innerHeight > 50 && !q('[data-action=insert]').disabled")
+            try await act("esc({ isComposing: true }); esc({ altKey: true }); esc({ metaKey: true })")
+            guard input.active else { fail("Guarded Escape closed panel") }
+            try await expect("area.value === '第一行\\n第二行'")
+            try await act("esc()")
+            guard input.active else { fail("First Escape on non-empty draft closed panel") }
+            try await expect("area.value === '' && innerHeight === 50 && q('[data-action=insert]').disabled && document.activeElement === area")
+            try await act("esc({ repeat: true })")
+            guard input.active else { fail("Repeated Escape closed panel right after clear") }
+            try await editShortcut("z")
+            try await expect("area.value === '第一行\\n第二行' && innerHeight > 50 && !q('[data-action=insert]').disabled")
+            try await editShortcut("z", shift: true)
+            try await expect("area.value === '' && innerHeight === 50")
+            try await editShortcut("z")
+            try await expect("area.value === '第一行\\n第二行' && innerHeight > 50")
+            try await act("area.blur(); esc({}, document.body)")
+            guard input.active else { fail("Escape from blurred document body closed panel") }
+            try await expect("area.value === '' && document.activeElement === area")
+            try await act("esc()")
+            guard !input.active else { fail("Escape on empty draft did not close panel") }
+            input.open()
+            try await act("typeText('  \\n')")
+            try await expect("area.value === '  \\n'")
+            try await act("esc()")
+            guard input.active else { fail("Escape on whitespace draft closed panel") }
+            try await expect("area.value === ''")
+            try await editShortcut("z")
+            try await expect("area.value === '  \\n'")
+            try await act("esc()")
+            guard input.active else { fail("Second clear on whitespace draft closed panel") }
+            try await act("esc()")
+            guard !input.active else { fail("Escape on empty draft after whitespace clear did not close panel") }
+            input.open()
+            try await act("typeText('打开 D S H 的 A P I。')")
+            try await act("click('more')")
+            try await expect("area.value === '打开 DSH 的 API。' && q('[data-voice-review]')")
+            try await act("esc()")
+            guard input.active else { fail("Escape exiting review closed panel") }
+            try await expect("!q('[data-voice-review]') && area.value === '打开 DSH 的 API。'")
+            try await act("esc()")
+            guard input.active else { fail("Escape clearing reviewed draft closed panel") }
+            try await expect("area.value === '' && !q('[data-voice-action=compare]')")
+            try await editShortcut("z")
+            try await expect("area.value === '打开 DSH 的 API。'")
+            try await act("esc()")
+            guard input.active else { fail("Escape clearing restored draft closed panel") }
+            try await act("esc()")
+            guard !input.active else { fail("Final Escape on empty draft did not close panel") }
             guard !Destination.allowed("com.apple.Terminal"),
                   !Destination.allowed("com.microsoft.rdc.macos"), Destination.allowed("com.apple.TextEdit") else { fail("Target safety") }
             print("PASS")

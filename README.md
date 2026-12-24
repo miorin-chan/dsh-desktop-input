@@ -30,7 +30,9 @@ Typing and local acronym merging work without a microphone or a model.
    Open **+** to try a sample or join acronyms locally.
 3. Press Enter, click the blue arrow, or press **⌃⌥Space** again.
    After a successful insertion the editor closes and focus returns to the app.
-   Press Esc while editing to hide the editor and keep the draft.
+   Press Esc when text is present to clear the content first (undoable with Command+Z);
+   press Esc on an empty editor to close it.
+   Switching windows or clicking the menu bar icon hides the editor and keeps the draft.
 
 In DSH Desktop, the floating editor closes before inserting text into the chat draft.
 You decide when to send it. After switching apps, open the editor again at the new destination.
