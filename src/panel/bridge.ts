@@ -8,6 +8,7 @@ declare global {
     webkit: { messageHandlers: { input: { postMessage(value: unknown): Promise<unknown> } } }
     desktopInput: { signal(type: string, value: unknown): void }
     inputLocale?: string
+    inputAutoDictate?: boolean
     systemLanguages?: string[]
   }
 }
@@ -21,9 +22,24 @@ function fallbackLanguages() {
 }
 
 let activeLanguage: Language = resolveLanguage(window.inputLocale, fallbackLanguages())
+let autoDictate = window.inputAutoDictate ?? true
 export const currentLanguage = (): Language => activeLanguage
 export const currentLabels = (): Labels => labelsFor(activeLanguage)
+export const currentAutoDictate = (): boolean => autoDictate
 const currentMessages = () => voiceMessages(activeLanguage)
+
+export async function canStartDictation(): Promise<boolean> {
+  try {
+    const result = await native<SpeechRemoteResult<SpeechCatalog>>('catalog')
+    if (!result?.ok) return false
+    const provider = result.value.providers.find(p => p.id === result.value.selection.providerId)
+    return !!provider
+      && (provider.location === 'cloud' || provider.location === 'host-local')
+      && ['ready', 'standby', 'waking'].includes(provider.preparation.phase)
+  } catch {
+    return false
+  }
+}
 let serial = 0
 export function native<T = void>(method: string, params: object = {}, signal?: AbortSignal): Promise<T> {
   const id = ++serial
@@ -105,6 +121,7 @@ export function listen(
   hide: () => void,
   blur: () => void,
   onLocale: (language: Language) => void,
+  onOpen: (canDictate: boolean) => void,
 ) {
   window.desktopInput = { signal(type, value) {
     const data = value as { token: number; level: number }
@@ -113,6 +130,13 @@ export function listen(
       case 'hide': hide(); break
       case 'blur': blur(); break
       case 'focus': document.querySelector('textarea')?.focus(); break
+      case 'open':
+        document.querySelector('textarea')?.focus()
+        onOpen((value as { canDictate?: boolean } | null)?.canDictate === true)
+        break
+      case 'autoDictate':
+        if (typeof value === 'boolean') autoDictate = value
+        break
       case 'locale': {
         activeLanguage = resolveLanguage(typeof value === 'string' ? value : null, fallbackLanguages())
         onLocale(activeLanguage)

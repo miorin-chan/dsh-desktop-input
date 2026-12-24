@@ -48,10 +48,17 @@ async function fixture(t, name, setup?) {
 }
 
 test('Web profile loads without owning a desktop process', async t => {
+  const configured = []
   const { entry } = await fixture(t, 'web', host => {
-    host.provide('settings', { describe: () => [{ ns: 'locale', value: { preference: 'zh' } }] })
+    host.provide('settings', {
+      describe: () => [{ ns: 'locale', value: { preference: 'zh' } }],
+      configure: (policy, fiber) => { configured.push([policy, fiber]); return () => {} },
+    })
   })
-  assert.deepEqual(entry.fiber.getEffects(), [])
+  assert.equal(configured.length, 1)
+  assert.deepEqual(configured[0][0], { auto: false })
+  assert.ok(configured[0][1] === entry.fiber.ctx.fiber)
+  assert.ok(!entry.fiber.getEffects().some(effect => effect.label === 'desktop-input: macOS panel'))
 })
 
 test('WebKit dictation, waveform, refinement and single-use Mac destination', { skip: !mac }, () => {
@@ -73,6 +80,9 @@ test('desktop disable, re-enable and shutdown each join the native process', { s
     return pids[0]
   }
   const first = await ready()
+  await entry.update({ config: { autoDictate: false } })
+  process.kill(first, 0)
+  assert.equal(events.filter(([message]) => message === 'Native input ready (pid %d)').length, 0)
   await entry.update({ disabled: true })
   assert.throws(() => process.kill(first, 0), { code: 'ESRCH' })
   await entry.update({ disabled: false })

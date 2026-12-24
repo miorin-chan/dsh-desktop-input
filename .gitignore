@@ -1,5 +1,6 @@
 /node_modules/
 /index.js
+/client.js
 /bin/
 /lib/
 /scripts/build.mjs

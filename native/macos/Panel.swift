@@ -41,6 +41,7 @@ final class InputPanel: NSPanel {
     private var shortcut: InputShortcut?
     private var shortcutRegistered = false
     private var pendingLocale: Any?
+    private var pendingAutoDictate: Bool?
     private(set) var generation = 0
     private var destination: Destination?
     private var returningFocus = false
@@ -89,9 +90,16 @@ final class InputPanel: NSPanel {
         web.callAsyncJavaScript("window.desktopInput.signal(type,value)", arguments: ["type": type, "value": value], in: nil, in: .page, completionHandler: nil)
     }
     private func handleEvent(_ event: String, _ value: Any) {
-        guard event == "locale" else { return }
-        let normalized: Any = (value as? String) ?? NSNull()
-        if ready { signal("locale", normalized) } else { pendingLocale = normalized }
+        switch event {
+        case "locale":
+            let normalized: Any = (value as? String) ?? NSNull()
+            if ready { signal("locale", normalized) } else { pendingLocale = normalized }
+        case "autoDictate":
+            guard let enabled = value as? Bool else { return }
+            if ready { signal("autoDictate", enabled) } else { pendingAutoDictate = enabled }
+        default:
+            break
+        }
     }
     private func applyTitle(_ title: String) {
         let resolved = title.isEmpty ? "DSH" : title
@@ -157,6 +165,7 @@ final class InputPanel: NSPanel {
         if active { hide() }
         generation += 1
         active = true
+        var canAutoDictate = true
         do {
             if let warning = pendingWarning {
                 pendingWarning = nil
@@ -166,7 +175,9 @@ final class InputPanel: NSPanel {
             publish()
         } catch {
             destination = nil
-            publish(error as? DeliveryProblem ?? .unsupported)
+            let problem = error as? DeliveryProblem ?? .unsupported
+            canAutoDictate = problem == .unsupported || problem == .permission
+            publish(problem)
         }
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
             position(in: screen.visibleFrame)
@@ -175,7 +186,7 @@ final class InputPanel: NSPanel {
             panel.makeKeyAndOrderFront(nil)
             panel.makeFirstResponder(web)
         }
-        signal("focus")
+        signal("open", ["canDictate": canAutoDictate])
     }
     @objc private func hide() {
         guard active else { return }
@@ -271,6 +282,10 @@ final class InputPanel: NSPanel {
         if let pending = pendingLocale {
             pendingLocale = nil
             signal("locale", pending)
+        }
+        if let pending = pendingAutoDictate {
+            pendingAutoDictate = nil
+            signal("autoDictate", pending)
         }
         if let test { Task { await test.run(self) }; return }
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

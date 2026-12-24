@@ -39,7 +39,12 @@ If the helper stops, re-enable the plugin.
 
 ## Dictation and refinement
 
-Click the microphone or press ⇧⌘D in the editor to start dictation.
+By default, opening an empty floating editor automatically starts dictation when a speech provider is ready.
+You can turn off **Start voice input on open** on the plugin detail page at any time without losing your draft.
+Existing drafts, protected targets, uncertain insertion warnings, and unready speech providers stay in typing mode.
+Cloud recognition still asks for confirmation before accessing the microphone.
+
+Click the microphone or press ⇧⌘D in the editor to start dictation manually.
 The panel stays on a single row while the draft is empty and shows the live waveform.
 Press Enter or ⇧⌘D or click the stop button to transcribe.
 Cancel, press Esc or switch windows to discard the recording.

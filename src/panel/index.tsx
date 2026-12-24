@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPassageRefinement, insertTranscript, type DraftRange, type DictationAction } from '@miorin/dsh-voice-dictation'
-import { currentLabels, currentLanguage, listen, native, runtime, type Destination } from './bridge.js'
+import { canStartDictation, currentAutoDictate, currentLabels, currentLanguage, listen, native, runtime, type Destination } from './bridge.js'
 import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
 import { labelsFor, type Language } from './labels.js'
 import { localPlan } from './local.js'
@@ -26,6 +26,7 @@ function Composer() {
   const [wrapped, setWrapped] = useState(false)
   const [editorShown, setEditorShown] = useState(false)
   const submitting = useRef(false)
+  const openEpoch = useRef(0)
   const returnKey = useRef<{ generation: number; draft: string } | null>(null)
   const field = () => editor.current!
   const read = () => editor.current?.value ?? ''
@@ -126,6 +127,7 @@ function Composer() {
     const observer = new ResizeObserver(() => void native('size', { height: card.current!.offsetHeight }))
     observer.observe(card.current!)
     listen(next => { setDestination(next); hint('') }, () => {
+      openEpoch.current += 1
       returnKey.current = null
       const active = current.current
       active.cancel()
@@ -134,7 +136,18 @@ function Composer() {
       setSending(false)
     }, () => {
       if (current.current.state.phase === 'recording') current.current.cancel()
-    }, setLanguage)
+    }, setLanguage, canDictate => {
+      const epoch = ++openEpoch.current
+      if (!canDictate || !currentAutoDictate() || marking.current || submitting.current) return
+      const active = current.current
+      if (read().trim() || !active.available || active.busy || active.expanded) return
+      void canStartDictation().then(ready => {
+        if (!ready || openEpoch.current !== epoch || marking.current || submitting.current) return
+        const liveVoice = current.current
+        if (read().trim() || !liveVoice.available || liveVoice.busy || liveVoice.expanded) return
+        void liveVoice.start()
+      })
+    })
     void native('ready', { title: currentLabels().title })
     return () => observer.disconnect()
   }, [local])
@@ -199,10 +212,11 @@ function Composer() {
       <textarea aria-label={t.draft} placeholder={t.placeholder} ref={editor} spellCheck={false} rows={1} readOnly={sending}
         tabIndex={hideEditor ? -1 : undefined}
         autoCorrect="off" autoCapitalize="off" autoComplete="off" onInput={() => {
+          openEpoch.current += 1
           if (!replacing.current) { setDraft(read()); hint('') }
         }}
         onBlur={() => { returnKey.current = null }}
-        onCompositionStart={() => { returnKey.current = null; marking.current = true; setComposing(true) }}
+        onCompositionStart={() => { openEpoch.current += 1; returnKey.current = null; marking.current = true; setComposing(true) }}
         onCompositionEnd={() => { marking.current = false; setComposing(false); setDraft(read()) }}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || marking.current ||

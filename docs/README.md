@@ -16,6 +16,12 @@ WebKit 管理草稿、选区、输入法和编辑撤销。面板为共享控件�
 界面语言通过 Host 观察 DSH `settings` 中的 `locale.preference` 及 `settings/document-updated` 事件，
 经管道推送给辅助进程，同步更新浮窗文案、语音控件提示与菜单栏标题及工具提示。
 DSH 未设置语言时回退到 macOS `Locale.preferredLanguages` 和英文；已设置但不属于插件支持的八种语言时回退为英文。
+Host 通过 `Config.autoDictate`（默认 `true`，`volatile()`）提供「打开时默认语音输入」开关，
+Client 在 `plugins.bundle.config` 详情页渲染对应设置项（并调用 `settings.configure({ auto: false })` 禁用自动表单）。
+配置变更经 `loader/volatile-update` 实时推送 `autoDictate` 事件给辅助进程，无需重启或丢弃草稿。
+唤起浮窗时原生端发送 `open` 事件（仅在普通目标、`unsupported` 或 `permission` 时置 `canDictate: true`，
+`protected`、`uncertain`、`changed` 与写入失败恢复不触发自动听写）；
+面板仅在草稿为空且静默预检 `catalog` 确认识别器就绪时自动启动听写，并在关闭、输入或组词开始时使进行中的预检失效。
 本地「合并缩写」调用 `@miorin/text-morphisms` 和内置缩写表，使用同一套对照控件。
 浮窗最宽 872 点，默认单行及空草稿听写高 50 点。
 折行、带草稿听写和审阅时向上展开，不改变已有正文宽度，正文达到 336 点后在编辑区内滚动。

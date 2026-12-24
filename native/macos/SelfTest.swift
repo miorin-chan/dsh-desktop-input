@@ -5,11 +5,12 @@ import WebKit
 // Only the command-line self-test uses this fixture. It cannot reach the Host,
 // microphone, clipboard or a model. Render and drive the production WebKit view.
 @MainActor final class Exercise {
-    let setup = "window.inputLocale='zh';window.addEventListener('error',e=>window.lastError=e.message)"
+    let setup = "window.inputLocale='zh';window.inputAutoDictate=false;window.addEventListener('error',e=>window.lastError=e.message)"
     private var delivered: [String] = []
     private var captureError: DeliveryProblem?
     private var insertionError: DeliveryProblem?
     private var returnFocus = false
+    private var catalogReady = true
     func capture() throws -> Destination {
         if let captureError { throw captureError }
         return Destination(name: "TextEdit", pid: 0, returnFocus: returnFocus) { [self] text in
@@ -49,7 +50,7 @@ import WebKit
     func handle(_ method: String, _ data: [String: Any], _ reply: @escaping HostPipe.Reply) {
         switch method {
         case "catalog": reply(["ok": true, "value": ["selection": ["providerId": "sample", "language": "auto"],
-            "providers": [["id": "sample", "location": "host-local", "preparation": ["phase": "ready"]]],
+            "providers": [["id": "sample", "location": "host-local", "preparation": ["phase": catalogReady ? "ready" : "unconfigured"]]],
             "maxDurationSeconds": 120, "maxAudioBytes": 4194304]], nil)
         case "start":
             token = data["token"] as! Int
@@ -317,6 +318,44 @@ import WebKit
             try await expect("q('[data-problem=uncertain]') && area.value === '保留草稿' && q('[data-action=insert]').disabled")
             input.open()
             try await expect("!q('[data-action=insert]').disabled")
+            // Auto-dictation on open: starts on an empty ready panel, skips kept drafts,
+            // unready speech providers, protected targets, and when disabled.
+            insertionError = nil
+            returnFocus = false
+            captureError = nil
+            catalogReady = true
+            input.panel.close()
+            try await act("set('')")
+            input.signal("autoDictate", true)
+            try await Task.sleep(for: .milliseconds(30))
+            input.open()
+            try await expect("q('.wave') && innerHeight === 50")
+            try await act("click('cancel')")
+            try await expect("!q('.wave') && document.activeElement === area")
+            try await act("set('保留草稿')")
+            input.panel.close()
+            input.open()
+            try await Task.sleep(for: .milliseconds(80))
+            try await expect("!q('.wave') && area.value === '保留草稿' && q('[data-voice-action=start]')")
+            try await act("set('')")
+            catalogReady = false
+            input.panel.close()
+            input.open()
+            try await Task.sleep(for: .milliseconds(80))
+            try await expect("!q('.wave') && !q('[data-voice-activity]') && document.activeElement === area")
+            catalogReady = true
+            captureError = .protected
+            input.panel.close()
+            input.open()
+            try await Task.sleep(for: .milliseconds(80))
+            try await expect("!q('.wave') && q('[data-problem=protected]')")
+            captureError = nil
+            input.signal("autoDictate", false)
+            try await Task.sleep(for: .milliseconds(30))
+            input.panel.close()
+            input.open()
+            try await Task.sleep(for: .milliseconds(80))
+            try await expect("!q('.wave') && q('[data-voice-action=start]')")
             guard delivered.count == 2, !Destination.allowed("com.apple.Terminal"),
                   !Destination.allowed("com.microsoft.rdc.macos"), Destination.allowed("com.apple.TextEdit") else { fail("Target safety") }
             print("PASS")

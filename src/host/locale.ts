@@ -1,21 +1,13 @@
 import type { Context } from '@deepseek-ai/cordis'
+import type { SettingsDescriptor } from '@deepseek-ai/dsh-settings'
 
-export interface SettingsEntry {
+export type SettingsEntry = Pick<SettingsDescriptor, 'ns' | 'value'> | {
   readonly ns: string
   readonly value?: unknown
 }
 
 export interface SettingsService {
   describe(options?: { redactSecrets?: boolean }): readonly SettingsEntry[]
-}
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    settings?: SettingsService
-  }
-  interface Events {
-    'settings/document-updated'(ns: string, revision: number): void
-  }
 }
 
 const LOCALE_TAG_PATTERN = /^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$/u
@@ -47,10 +39,10 @@ export function observeLocale(ctx: Context, onChange: (locale: string | null) =>
   }
   ctx.inject(['settings'], scope => {
     const sync = () => {
-      if (scope.settings) publish(readLocalePreference(scope.settings))
+      publish(readLocalePreference(scope.settings))
     }
     scope.on('settings/document-updated', ns => {
-      if (ns === 'locale') sync()
+      if (String(ns) === 'locale') sync()
     })
     sync()
   })
