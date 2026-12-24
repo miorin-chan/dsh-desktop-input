@@ -12,7 +12,10 @@ AppKit 创建单个无标题栏面板，在不持久化的 WKWebView 内加载�
 Host 消失时，辅助进程读到 EOF 退出。
 
 `src/panel/` 使用 `@miorin/dsh-voice-dictation` 的听写状态机、React 控件和行内审阅。
-WebKit 管理草稿、选区、输入法和编辑撤销。面板为共享控件提供按钮与图标，语言及外观跟随 Mac。
+WebKit 管理草稿、选区、输入法和编辑撤销。面板为共享控件提供按钮与图标，外观跟随 Mac。
+界面语言通过 Host 观察 DSH `settings` 中的 `locale.preference` 及 `settings/document-updated` 事件，
+经管道推送给辅助进程，同步更新浮窗文案、语音控件提示与菜单栏标题及工具提示。
+DSH 未设置语言时回退到 macOS `Locale.preferredLanguages` 和英文；已设置但不属于插件支持的八种语言时回退为英文。
 本地「合并缩写」调用 `@miorin/text-morphisms` 和内置缩写表，使用同一套对照控件。
 浮窗最宽 872 点，默认单行及空草稿听写高 50 点。
 折行、带草稿听写和审阅时向上展开，不改变已有正文宽度，正文达到 336 点后在编辑区内滚动。

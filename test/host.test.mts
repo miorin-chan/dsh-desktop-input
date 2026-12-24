@@ -12,7 +12,7 @@ const mac = process.platform === 'darwin'
 
 // Boot the bundle's actual patch with the DSH Loader in a private directory. Only the launcher's
 // profile facts are supplied by the fixture. No running Desktop or user profile is needed.
-async function fixture(t, name) {
+async function fixture(t, name, setup?) {
   const base = await realpath(tmpdir())
   const home = await mkdtemp(join(base, 'dsh-input-test-'))
   const dir = join(home, 'profiles', name)
@@ -39,6 +39,7 @@ async function fixture(t, name) {
   ctx = await boot('input-test', config, patches, host => {
     host.provide('profileContext', profile)
     host.logger.exporter({ export: ({ args }) => events.push(args) })
+    setup?.(host)
   })
   const entry = [...ctx.loader.entries()].find(item => item.options.id === 'dsh-desktop-input')
   assert.ok(entry)
@@ -47,7 +48,9 @@ async function fixture(t, name) {
 }
 
 test('Web profile loads without owning a desktop process', async t => {
-  const { entry } = await fixture(t, 'web')
+  const { entry } = await fixture(t, 'web', host => {
+    host.provide('settings', { describe: () => [{ ns: 'locale', value: { preference: 'zh' } }] })
+  })
   assert.deepEqual(entry.fiber.getEffects(), [])
 })
 

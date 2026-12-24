@@ -20,6 +20,7 @@ import WebKit
 
 @MainActor final class HostPipe {
     typealias Reply = @MainActor (Any?, String?) -> Void
+    var onEvent: (@MainActor (String, Any) -> Void)?
     private var pending: [Int: Reply] = [:]
     private let output = DispatchQueue(label: "desktop-input.out")
     private func write(_ object: [String: Any]) {
@@ -34,8 +35,12 @@ import WebKit
         write(["id": id, "method": method, "params": params])
     }
     func receive(_ data: Data) {
-        guard let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let id = result["id"] as? Int, let reply = pending.removeValue(forKey: id) else { return }
+        guard let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        if let event = result["event"] as? String {
+            onEvent?(event, result["value"] ?? NSNull())
+            return
+        }
+        guard let id = result["id"] as? Int, let reply = pending.removeValue(forKey: id) else { return }
         reply(result["value"], result["error"] as? Bool == true ? "unavailable" : nil)
     }
     func cancel(_ id: Int) {

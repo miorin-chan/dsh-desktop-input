@@ -8,15 +8,22 @@ const responseLimit = 2 * 1024 * 1024
 const maxPending = 8
 const ready = Buffer.from('READY')
 
+export type Notify = (event: string, value: unknown) => void
+
 /** Keep the Host responsive while AppKit starts. The stdin pipe is also the parent's lifetime signal. */
 export function startHelper(executable: string, args: string[], log: Pick<Logger, 'info' | 'warn'>,
-  startupMs = 15_000, shutdownMs = 1_500, services?: Services) {
+  startupMs = 15_000, shutdownMs = 1_500, services?: Services, onReady?: (notify: Notify) => (() => void) | void) {
   const child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'ignore'] })
   let state: 'starting' | 'ready' | 'closing' | 'closed' = 'starting'
+  const isReady = () => state === 'ready'
+  let cleanupReady: (() => void) | undefined
   const pending = new Map<number, AbortController>()
   const chunks: Buffer[] = []
   let size = 0
   function dispose() {
+    const release = cleanupReady
+    cleanupReady = undefined
+    release?.()
     chunks.length = 0
     for (const controller of pending.values()) controller.abort()
     pending.clear()
@@ -50,13 +57,26 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
     void stop()
   }
 
+  function writeLine(line: string) {
+    if (state !== 'ready') return
+    if (child.stdin.writableLength > responseLimit) return fail('input backlog')
+    child.stdin.write(line + '\n')
+  }
+
   function reply(id: number, value?: unknown) {
     if (state !== 'ready') return
     let line = ''
     try { if (value !== undefined) line = JSON.stringify({ id, value }) } catch { /* Opaque failure below. */ }
     if (!line || Buffer.byteLength(line) > responseLimit) line = JSON.stringify({ id, error: true })
-    if (child.stdin.writableLength > responseLimit) return fail('input backlog')
-    child.stdin.write(line + '\n')
+    writeLine(line)
+  }
+
+  function notify(event: string, value: unknown) {
+    if (state !== 'ready') return
+    let line = ''
+    try { line = JSON.stringify({ event, value }) } catch { return }
+    if (!line || Buffer.byteLength(line) > responseLimit) return
+    writeLine(line)
   }
 
   function dispatch(line: Buffer) {
@@ -65,6 +85,9 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
       clearTimeout(deadline)
       state = 'ready'
       log.info('Native input ready (pid %d)', child.pid)
+      const release = onReady?.(notify) || undefined
+      if (isReady()) cleanupReady = release
+      else release?.()
       return
     }
     let request

@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPassageRefinement, insertTranscript, type DraftRange, type DictationAction } from '@miorin/dsh-voice-dictation'
-import { labels as t, listen, locale, native, runtime, type Destination } from './bridge.js'
+import { currentLabels, currentLanguage, listen, native, runtime, type Destination } from './bridge.js'
 import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
+import { labelsFor, type Language } from './labels.js'
 import { localPlan } from './local.js'
 import css from './panel.css'
 
-document.documentElement.lang = locale
 document.head.appendChild(document.createElement('style')).textContent = css
 
 function Composer() {
@@ -14,9 +14,12 @@ function Composer() {
   const card = useRef<HTMLElement>(null)
   const marking = useRef(false)
   const replacing = useRef(false)
+  const mounted = useRef(false)
+  const [language, setLanguage] = useState<Language>(currentLanguage)
+  const t = labelsFor(language)
   const [draft, setDraft] = useState('')
   const [{ generation, name, problem }, setDestination] = useState<Destination>({ generation: 0, name: '', problem: '' })
-  const [note, hint] = useState('')
+  const [note, hint] = useState<'' | 'unchanged'>('')
   const [manual, setManual] = useState<DictationAction>()
   const [composing, setComposing] = useState(false)
   const [sending, setSending] = useState(false)
@@ -58,7 +61,7 @@ function Composer() {
     },
   }), setManual), [])
   const voice = useVoiceDictation({
-    runtime, locale, scopeKey: 'desktop', editorRef: editor, disabled: composing || sending,
+    runtime, locale: language, scopeKey: 'desktop', editorRef: editor, disabled: composing || sending,
     getDraft: read, getRange: range, insertText: replace, onCancel: () => field().focus(),
     copyText: text => { void native('copy', { text }) },
   })
@@ -74,6 +77,11 @@ function Composer() {
   const compact = !problem && !note && !manual?.review && !action?.review && (voice.expanded ? compactVoice : !wrapped)
   const hideEditor = compact && compactVoice
 
+  useLayoutEffect(() => {
+    document.documentElement.lang = language
+    if (mounted.current) void native('title', { title: labelsFor(language).title })
+    else mounted.current = true
+  }, [language])
   useLayoutEffect(() => {
     if (!voice.expanded) setEditorShown(false)
     else if (draft) setEditorShown(true)
@@ -110,7 +118,7 @@ function Composer() {
     resize.observe(root.querySelector('.activity')!)
     window.addEventListener('resize', measure)
     return () => { resize.disconnect(); window.removeEventListener('resize', measure) }
-  }, [draft, voice.expanded, problem, note, manual?.review, action?.review, action?.kind, name])
+  }, [draft, voice.expanded, problem, note, manual?.review, action?.review, action?.kind, name, language])
   useLayoutEffect(() => {
     if (voice.expanded || (action && action.kind !== 'selection')) local.clear()
   }, [local, action, voice.expanded])
@@ -126,8 +134,8 @@ function Composer() {
       setSending(false)
     }, () => {
       if (current.current.state.phase === 'recording') current.current.cancel()
-    })
-    void native('ready', { title: t.title })
+    }, setLanguage)
+    void native('ready', { title: currentLabels().title })
     return () => observer.disconnect()
   }, [local])
 
@@ -138,7 +146,7 @@ function Composer() {
     local.clear()
     local.select(selection.start === selection.end ? { start: 0, end: read().length } : selection,
       () => ({ plan: localPlan(t.merge) }))
-    void local.apply().then(() => { if (local.read()?.kind === 'unchanged') hint(t.unchanged) })
+    void local.apply().then(() => { if (local.read()?.kind === 'unchanged') hint('unchanged') })
   }
   async function more() {
     const command = await native<string>('menu', { paste: t.paste, close: t.close, merge: t.merge,
@@ -216,7 +224,7 @@ function Composer() {
       <span>{t[problem]}</span>
       {problem === 'permission' && <button onClick={() => void native('permission')}>{t.settings}</button>}
       {present && <button onClick={() => void native('copy', { text: read() })}>{t.copy}</button>}
-    </div> : note && <div className="note" role="status">{note}</div>}
+    </div> : note && <div className="note" role="status">{t[note]}</div>}
     <div className="tools">
       {voice.expanded ? state.phase === 'recording' ? <CaptureRow voice={voice} /> : <VoiceActivity voice={voice} /> : <>
         <button className="round" aria-label={t.more} title={t.more} data-action="more" onMouseDown={e => e.preventDefault()} onClick={more}><Plus size={18} /></button>

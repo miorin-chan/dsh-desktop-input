@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { startHelper } from '../src/host/helper.ts'
 
-function observe(t, executable, args, startupMs = 3000, services?) {
+function observe(t, executable, args, startupMs = 3000, services?, onReady?) {
   const warnings = []
   const ready = []
   const stop = startHelper(executable, args, {
     info: (_, pid) => ready.push(pid),
     warn: (_, reason) => warnings.push(reason),
-  }, startupMs, 150, services)
+  }, startupMs, 150, services, onReady)
   t.after(stop)
   return { ready, warnings, stop }
 }
@@ -108,4 +108,42 @@ test('unterminated oversized input stops the helper without logging bytes', asyn
   const { warnings, stop } = observe(t, process.execPath, ['-e', script])
   await t.waitFor(() => assert.deepEqual(warnings, ['request too large']))
   await stop()
+})
+
+test('onReady delivers push events alongside RPC replies and cleans up on shutdown', async t => {
+  const script = `
+    const assert = require('node:assert/strict')
+    const out = line => process.stdout.write(JSON.stringify(line) + '\\n')
+    const messages = []
+    console.log('READY')
+    out({ id: 1, method: 'plan', params: {} })
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      messages.push(JSON.parse(line))
+      if (messages.length === 4) {
+        assert.deepEqual(messages[0], { event: 'locale', value: 'zh' })
+        assert.ok(messages.some(m => m.id === 1 && m.value === null))
+        assert.deepEqual(messages.filter(m => m.event === 'locale').map(m => m.value), ['zh', 'en', null])
+        out({ id: 2, method: 'catalog', params: {} })
+      }
+    })
+  `
+  const methods = []
+  let push
+  let cleaned = 0
+  const { warnings, stop } = observe(t, process.execPath, ['-e', script], 3000, async method => {
+    methods.push(method)
+    return null
+  }, notify => {
+    push = notify
+    notify('locale', 'zh')
+    return () => { cleaned++ }
+  })
+  await t.waitFor(() => assert.deepEqual(methods, ['plan']))
+  push('locale', 'en')
+  push('locale', null)
+  await t.waitFor(() => assert.deepEqual(methods, ['plan', 'catalog']))
+  await stop()
+  assert.equal(cleaned, 1)
+  assert.doesNotThrow(() => push('locale', 'ja'))
+  assert.deepEqual(warnings, [])
 })

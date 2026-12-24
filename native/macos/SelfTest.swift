@@ -80,6 +80,14 @@ import WebKit
         let diagnostics = try await js("JSON.stringify([area.value,document.body.innerText,window.lastError,Array.from(document.querySelectorAll('button'), b=>b.dataset.voiceAction)])")
         fail("Editor condition failed: \(condition) in \(diagnostics as? String ?? "unknown")")
     }
+    private func expectTitle(_ expected: String) async throws {
+        guard let ui else { fail("No UI") }
+        for _ in 0..<80 {
+            if ui.panel.title == expected { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        fail("Expected panel title \(expected), got \(ui.panel.title)")
+    }
     private func act(_ code: String) async throws {
         _ = try await js("{\(code)}; void 0")
         try await Task.sleep(for: .milliseconds(35))
@@ -135,6 +143,26 @@ import WebKit
             """)
             try await expect("q('[data-action=insert]').disabled && q('[data-voice-action=start]')")
             try await expect("document.activeElement === area && innerHeight === 50")
+            try await expect("document.documentElement.lang === 'zh'")
+            try await expectTitle("DSH 桌面输入")
+            try await act("set('保留草稿')")
+            input.signal("locale", "en")
+            try await expect("document.documentElement.lang === 'en' && area.placeholder === 'Type or paste text' && q('[data-voice-action=start]').getAttribute('aria-label') === 'Start dictation' && area.value === '保留草稿'")
+            try await expectTitle("DSH Desktop Input")
+            input.signal("locale", "ja")
+            try await expect("document.documentElement.lang === 'ja' && q('[data-voice-action=start]').getAttribute('aria-label') === '音声入力を開始'")
+            try await expectTitle("DSH デスクトップ入力")
+            input.signal("locale", "it")
+            try await expect("document.documentElement.lang === 'en'")
+            try await expectTitle("DSH Desktop Input")
+            try await act("window.systemLanguages = ['fr-FR', 'en-US']")
+            input.signal("locale", NSNull())
+            try await expect("document.documentElement.lang === 'fr'")
+            try await expectTitle("Saisie de bureau DSH")
+            input.signal("locale", "zh")
+            try await expect("document.documentElement.lang === 'zh'")
+            try await expectTitle("DSH 桌面输入")
+            try await act("set('')")
             try await snapshot("idle")
             try await act("set('Test'); enter({shiftKey:true}); enter({repeat:true}); enter({isComposing:true})")
             guard delivered.isEmpty else { fail("IME, Shift or repeat committed") }

@@ -1,19 +1,29 @@
 import { RecordingError, VoiceRuntime, type RefinementOutcome, type SpeechCatalog, type SpeechRemoteResult,
   type VoiceRecordingHandle, type VoiceRefinement } from '@miorin/dsh-voice-dictation'
 import { voiceMessages } from '@miorin/dsh-voice-dictation/react'
-import { localize } from './labels.js'
+import { labelsFor, resolveLanguage, type Labels, type Language } from './labels.js'
 
 declare global {
   interface Window {
     webkit: { messageHandlers: { input: { postMessage(value: unknown): Promise<unknown> } } }
     desktopInput: { signal(type: string, value: unknown): void }
     inputLocale?: string
+    systemLanguages?: string[]
   }
 }
 
-export const locale = window.inputLocale || navigator.language
-export const labels = localize([locale])
-const messages = voiceMessages(locale)
+function fallbackLanguages() {
+  return [
+    ...(Array.isArray(window.systemLanguages) ? window.systemLanguages : []),
+    ...(Array.isArray(navigator.languages) ? navigator.languages : []),
+    ...(navigator.language ? [navigator.language] : []),
+  ]
+}
+
+let activeLanguage: Language = resolveLanguage(window.inputLocale, fallbackLanguages())
+export const currentLanguage = (): Language => activeLanguage
+export const currentLabels = (): Labels => labelsFor(activeLanguage)
+const currentMessages = () => voiceMessages(activeLanguage)
 let serial = 0
 export function native<T = void>(method: string, params: object = {}, signal?: AbortSignal): Promise<T> {
   const id = ++serial
@@ -32,7 +42,7 @@ export function observeMeter(listener: () => void) {
   return () => { if (draw === listener) draw = undefined }
 }
 let live: { token: number; level: number; interrupted: () => void } | undefined
-let cloud = ''
+let cloudProviderName = ''
 let duration = 120
 function capture(): VoiceRecordingHandle {
   const token = ++recording
@@ -40,7 +50,9 @@ function capture(): VoiceRecordingHandle {
     async start(onInterrupt) {
       live = { token, level: 0, interrupted: () => onInterrupt?.(new RecordingError('interrupted')) }
       try {
-        await native('start', { token, cloud, duration, detail: labels.cloud, start: messages.start, cancel: messages.cancel })
+        const messages = currentMessages()
+        const cloud = cloudProviderName ? `${messages.cloud} · ${cloudProviderName}` : ''
+        await native('start', { token, cloud, duration, detail: currentLabels().cloud, start: messages.start, cancel: messages.cancel })
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         switch (reason) {
@@ -68,7 +80,7 @@ runtime.attach({
     const result = await native<SpeechRemoteResult<SpeechCatalog>>('catalog')
     if (result.ok) duration = result.value.maxDurationSeconds
     const provider = result.ok ? result.value.providers.find(p => p.id === result.value.selection.providerId) : undefined
-    cloud = provider?.location === 'cloud' ? `${messages.cloud} · ${provider.name}` : ''
+    cloudProviderName = provider?.location === 'cloud' ? provider.name : ''
     return result
   },
   transcribe: (params, signal) => native('transcribe', params, signal),
@@ -78,17 +90,22 @@ runtime.setRefinementPlan(async (_, signal) => {
   const plan = await native<Omit<VoiceRefinement, 'refine'> | null>('plan', {}, signal)
   if (!plan || signal.aborted) return
   return {
-    ...plan, model: plan.model === 'spaced-acronyms' ? labels.merge : plan.model,
+    ...plan, model: plan.model === 'spaced-acronyms' ? currentLabels().merge : plan.model,
     async refine(text, stop, trigger) {
       const result = await native<RefinementOutcome>('polish', { text, trigger, revision: plan.revision }, AbortSignal.any([signal, stop]))
-      if ('notice' in result && result.notice === 'skippedAcronyms') return { ...result, notice: labels.skipped }
+      if ('notice' in result && result.notice === 'skippedAcronyms') return { ...result, notice: currentLabels().skipped }
       return result
     },
   }
 })
 
 export type Destination = { generation: number; name: string; problem: '' | 'permission' | 'unsupported' | 'protected' | 'changed' | 'uncertain' | 'manual' }
-export function listen(binding: (value: Destination) => void, hide: () => void, blur: () => void) {
+export function listen(
+  binding: (value: Destination) => void,
+  hide: () => void,
+  blur: () => void,
+  onLocale: (language: Language) => void,
+) {
   window.desktopInput = { signal(type, value) {
     const data = value as { token: number; level: number }
     switch (type) {
@@ -96,6 +113,11 @@ export function listen(binding: (value: Destination) => void, hide: () => void, 
       case 'hide': hide(); break
       case 'blur': blur(); break
       case 'focus': document.querySelector('textarea')?.focus(); break
+      case 'locale': {
+        activeLanguage = resolveLanguage(typeof value === 'string' ? value : null, fallbackLanguages())
+        onLocale(activeLanguage)
+        break
+      }
       case 'level':
         if (live?.token === data.token) { live.level = data.level; draw?.() }
         break

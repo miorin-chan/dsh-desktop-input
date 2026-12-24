@@ -39,6 +39,8 @@ final class InputPanel: NSPanel {
     private var confirmation: NSAlert?
     private var item: NSStatusItem?
     private var shortcut: InputShortcut?
+    private var shortcutRegistered = false
+    private var pendingLocale: Any?
     private(set) var generation = 0
     private var destination: Destination?
     private var returningFocus = false
@@ -54,10 +56,15 @@ final class InputPanel: NSPanel {
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let scripts = config.userContentController
+        if let data = try? JSONSerialization.data(withJSONObject: Locale.preferredLanguages),
+           let json = String(data: data, encoding: .utf8) {
+            scripts.addUserScript(WKUserScript(source: "window.systemLanguages=\(json)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         if let test { scripts.addUserScript(WKUserScript(source: test.setup, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
         scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: panel.contentView!.bounds, configuration: config)
         super.init()
+        pipe.onEvent = { [weak self] event, value in self?.handleEvent(event, value) }
         prepare(panel, content: web)
         web.underPageBackgroundColor = .clear
         panel.delegate = self
@@ -80,6 +87,19 @@ final class InputPanel: NSPanel {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { mic.cancel(); fail("Editor unavailable") }
     func signal(_ type: String, _ value: Any = false) {
         web.callAsyncJavaScript("window.desktopInput.signal(type,value)", arguments: ["type": type, "value": value], in: nil, in: .page, completionHandler: nil)
+    }
+    private func handleEvent(_ event: String, _ value: Any) {
+        guard event == "locale" else { return }
+        let normalized: Any = (value as? String) ?? NSNull()
+        if ready { signal("locale", normalized) } else { pendingLocale = normalized }
+    }
+    private func applyTitle(_ title: String) {
+        let resolved = title.isEmpty ? "DSH" : title
+        panel.title = resolved
+        if let icon = item?.button {
+            icon.image?.accessibilityDescription = resolved
+            icon.toolTip = shortcutRegistered ? resolved + " · ⌃⌥Space" : resolved
+        }
     }
     private func publish(_ problem: DeliveryProblem? = nil) {
         signal("binding", ["generation": destination == nil ? 0 : generation,
@@ -247,19 +267,24 @@ final class InputPanel: NSPanel {
     }
     private func loaded(_ params: [String: Any]) {
         ready = true
-        panel.title = params["title"] as? String ?? "DSH"
+        applyTitle(params["title"] as? String ?? "DSH")
+        if let pending = pendingLocale {
+            pendingLocale = nil
+            signal("locale", pending)
+        }
         if let test { Task { await test.run(self) }; return }
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let icon = status.button else { fail("Menu bar unavailable") }
         icon.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: panel.title)
         let shortcut = InputShortcut { [weak self] in self?.open() }
         self.shortcut = shortcut
-        icon.toolTip = shortcut.register() ? panel.title + " · ⌃⌥Space" : panel.title
+        shortcutRegistered = shortcut.register()
+        item = status
+        applyTitle(panel.title)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changedApp(_:)),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
         icon.target = self
         icon.action = #selector(open)
-        item = status
         FileHandle.standardOutput.write(Data("READY\n".utf8))
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
@@ -273,6 +298,7 @@ final class InputPanel: NSPanel {
         case "size": if let height = params["height"] as? Double { resize(height) }
         case "discard": if key == token { discard() }
         case "cancel": pipe.cancel(id)
+        case "title": if let title = params["title"] as? String { applyTitle(title) }
         case _ where !active: reply(nil, "cancelled"); return
         case "close": hide()
         case "drag": if let event = NSApp.currentEvent, event.type == .leftMouseDown { panel.performDrag(with: event) }

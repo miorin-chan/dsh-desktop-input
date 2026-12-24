@@ -1,4 +1,4 @@
-interface Labels {
+export interface Labels {
   title: string
   copy: string
   permission: string
@@ -22,7 +22,7 @@ interface Labels {
   placeholder: string
 }
 
-type Language = 'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru'
+export type Language = 'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru'
 
 const labels: Record<Language, Labels> = {
   en: {
@@ -124,8 +124,16 @@ const labels: Record<Language, Labels> = {
   },
 }
 
-export function localize(languages: string[]) {
-  const language = languages.map(tag => tag.split('-')[0].toLowerCase())
+function pickLanguage(tags: readonly string[]): Language {
+  return tags.map(tag => tag.split(/[-_]/)[0].toLowerCase())
     .find((code): code is Language => Object.hasOwn(labels, code)) ?? 'en'
+}
+
+export function resolveLanguage(preference: string | null | undefined, fallback: readonly string[]): Language {
+  if (typeof preference === 'string' && preference.trim()) return pickLanguage([preference.trim()])
+  return pickLanguage(fallback)
+}
+
+export function labelsFor(language: Language): Labels {
   return labels[language]
 }
