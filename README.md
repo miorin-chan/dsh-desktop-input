@@ -40,7 +40,8 @@ If the helper stops, re-enable the plugin.
 ## Dictation and refinement
 
 Click the microphone or press ⇧⌘D in the editor to start dictation.
-Watch the waveform and timer. Press Enter or ⇧⌘D or click the stop button to transcribe.
+The panel stays on a single row while the draft is empty and shows the live waveform.
+Press Enter or ⇧⌘D or click the stop button to transcribe.
 Cancel, press Esc or switch windows to discard the recording.
 If you edit while waiting, preview the result and choose where to insert it or copy it.
 

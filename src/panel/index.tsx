@@ -21,6 +21,7 @@ function Composer() {
   const [composing, setComposing] = useState(false)
   const [sending, setSending] = useState(false)
   const [wrapped, setWrapped] = useState(false)
+  const [editorShown, setEditorShown] = useState(false)
   const submitting = useRef(false)
   const returnKey = useRef<{ generation: number; draft: string } | null>(null)
   const field = () => editor.current!
@@ -69,14 +70,23 @@ function Composer() {
   const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy'
   const present = !!draft.trim()
   const canInsert = generation > 0 && !busy && !composing && !sending && present
-  const compact = !wrapped && !voice.expanded && !problem && !note && !manual?.review && !action?.review
+  const compactVoice = voice.expanded && !draft && !editorShown && state.phase !== 'review'
+  const compact = !problem && !note && !manual?.review && !action?.review && (voice.expanded ? compactVoice : !wrapped)
+  const hideEditor = compact && compactVoice
 
   useLayoutEffect(() => {
+    if (!voice.expanded) setEditorShown(false)
+    else if (draft) setEditorShown(true)
+  }, [voice.expanded, draft])
+  useLayoutEffect(() => {
+    if (hideEditor) return
     const area = field()
+    const top = area.scrollTop
     area.style.height = 'auto'
     area.style.height = `${Math.min(336, area.scrollHeight)}px`
+    area.scrollTop = top
     local.sync()
-  }, [draft, local, compact, state.phase, action?.kind])
+  }, [draft, local, compact, hideEditor, state.phase, action?.kind])
   useLayoutEffect(() => {
     if (voice.expanded || problem || note || manual?.review || action?.review) return
     const root = card.current!
@@ -155,8 +165,8 @@ function Composer() {
       setSending(false)
     }
   }
-  return <main ref={card} className={compact ? 'compact' : state.phase} onMouseDown={event => {
-    if (event.button === 0 && event.target instanceof HTMLElement && event.target.matches('main, .tools, .space')) void native('drag')
+  return <main ref={card} className={compact ? (hideEditor ? 'compact active' : 'compact') : state.phase} onMouseDown={event => {
+    if (event.button === 0 && event.target instanceof Element && event.target.matches('main, .tools, .space, .capture, .wave, .wave line')) void native('drag')
   }} onKeyDownCapture={event => {
     if (event.key === 'Enter' && event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229 && !marking.current) {
       event.preventDefault()
@@ -179,6 +189,7 @@ function Composer() {
   }}>
     <div className="editor">
       <textarea aria-label={t.draft} placeholder={t.placeholder} ref={editor} spellCheck={false} rows={1} readOnly={sending}
+        tabIndex={hideEditor ? -1 : undefined}
         autoCorrect="off" autoCapitalize="off" autoComplete="off" onInput={() => {
           if (!replacing.current) { setDraft(read()); hint('') }
         }}

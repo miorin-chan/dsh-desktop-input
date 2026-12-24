@@ -43,9 +43,8 @@ textarea::placeholder { color: var(--dsw-alias-label-tertiary); }
 .tools { gap: 12px; padding: 16px 8px 8px; min-height: 58px; }
 .space { flex: 1; height: 32px; }
 .activity { gap: 4px; }
-.capture { flex: 1; min-width: 0; min-height: 34px; gap: 12px; }
-.elapsed { position: absolute; right: 16px; top: 15px; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-tertiary); }
-main.recording .editor { margin-right: 120px; }
+.capture { flex: 1; min-width: 0; min-height: 32px; gap: 12px; }
+.cloud { flex: none; white-space: nowrap; }
 .wave { flex: 1; width: 0; height: 25px; min-width: 24px; display: block; }
 .note, .capture, details { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
 .note { margin: 4px 14px 0; }
@@ -57,6 +56,8 @@ main.compact { display: flex; position: relative; min-height: 50px; align-items:
 .compact .tools { display: contents; }
 .compact .space, .compact .activity:empty { display: none; }
 .compact [data-action=more] { order: -1; }
+.compact [data-voice-activity] { min-height: 32px !important; }
+.compact.active .editor { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; margin: 0; }
 .compact .editor { flex: 1; min-width: 0; margin: 0; }
 .compact textarea { min-height: 28px; padding: 2px 0; overflow-y: hidden; }
 main:not(.compact) { position: relative; }
@@ -80,5 +81,6 @@ button:active:not(:disabled) { opacity: .7; }
    the edit for the shared review popover, without moving the underlying text. */
 [popover][role=tooltip] { bottom: clamp(6px, 8vh, 40px) !important; max-height: calc(100vh - 44px); overflow: auto; pointer-events: auto !important; }
 [data-voice-activity] { flex: 1; }
+[data-voice-activity=refining] { padding-left: 8px; }
 [data-voice-activity] details { max-height: 120px; overflow: auto; }
 summary { cursor: pointer; }

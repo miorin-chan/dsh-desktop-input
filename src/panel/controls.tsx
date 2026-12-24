@@ -36,7 +36,6 @@ export function CaptureRow({ voice }: { voice: VoiceView }) {
   const svg = React.useRef<SVGSVGElement>(null)
   const stop = React.useRef<HTMLButtonElement>(null)
   const { messages: m, state } = voice
-  const [elapsed, setElapsed] = React.useState(0)
   React.useLayoutEffect(() => {
     if (document.activeElement === document.body || voice.rowRef.current?.contains(document.activeElement)) stop.current?.focus()
   }, [])
@@ -45,7 +44,6 @@ export function CaptureRow({ voice }: { voice: VoiceView }) {
     const bars = Array.from(svg.current.children)
     const history = new Float32Array(bars.length)
     const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-    const clock = setInterval(() => setElapsed(Math.floor((Date.now() - state.startedAt) / 1000)), 250)
     // Each native callback represents 800 frames. A second WebKit clock would
     // resample the same value or skip frames when the panel is occluded.
     let last = -Infinity
@@ -66,14 +64,14 @@ export function CaptureRow({ voice }: { voice: VoiceView }) {
         line.setAttribute('y2', String(20 + half))
       })
     })
-    return () => { clearInterval(clock); unsubscribe() }
+    return unsubscribe
   }, [state])
   if (state.phase !== 'recording') return null
   return <div className="capture" ref={voice.rowRef} data-voice-activity="recording">
     <button className="round" data-voice-action="cancel" title={m.cancel} aria-label={m.cancel} onClick={voice.cancel}>
       <ui.IconCloseOutlineRegular size={14} />
     </button>
-    <span className="elapsed">{state.cloud && `${m.cloud} · `}{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
+    {state.cloud && <span className="cloud">{m.cloud}</span>}
     <svg ref={svg} role="img" aria-label={m.recording} viewBox="0 0 640 40" preserveAspectRatio="none" className="wave">
       {Array.from({ length: 80 }, (_, i) => <line key={i} x1={8 * i + 4} x2={8 * i + 4} y1={19} y2={21}
         stroke="currentColor" strokeWidth="3" strokeLinecap="round" opacity={.28 + i / 120} />)}
