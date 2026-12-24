@@ -12,6 +12,13 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, LABELS))
   ctx.slots.inject(SETTINGS, () => ctx.slots.register({
     name: SETTINGS, key: PACKAGE, locale: NS,
-    inject: (): SettingsInjected => ({ write: autoDictate => preferences.set('autoDictate', autoDictate), hooks: { preferences } }),
+    inject: (): SettingsInjected => ({
+      writeShortcuts: shortcuts => preferences.set('shortcuts', shortcuts),
+      writeAutoDictate: autoDictate => preferences.set('autoDictate', autoDictate),
+      setRecording: active => {
+        void (ctx.get('shortcuts') as { recording?(active: boolean): Promise<void> } | undefined)?.recording?.(active)?.catch(() => {})
+      },
+      hooks: { preferences },
+    }),
   }, Settings))
 }

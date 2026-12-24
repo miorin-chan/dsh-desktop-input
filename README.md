@@ -2,7 +2,7 @@
 
 [简体中文](README.zh.md)
 
-Place the cursor in a Mac app and press **⌃⌥Space** to open the DSH floating editor.
+Place the cursor in a Mac app and press **Dictation (F5)** or **⌃⌥Space** to open the DSH floating editor.
 Type or dictate, review the draft and press Enter to insert it at the original cursor position.
 The plugin writes to supported text fields.
 It never sends messages or installs or switches input sources.
@@ -21,8 +21,9 @@ Typing and local acronym merging work without a microphone or a model.
 ## Insert or replace text
 
 1. Click where you want to insert text or select the text to replace in a local app.
-   Press **⌃⌥Space** (Control + Option + Space).
-   If the shortcut is taken, click the keyboard icon in the menu bar.
+   Press **Dictation (F5)** or **⌃⌥Space** (Control + Option + Space).
+   You can add, remove, or record custom global shortcuts on the plugin detail page (menu bar icon stays available
+   when empty or taken).
 2. Type or paste into the floating editor. Use Shift+Enter for a new line.
    Open **+** to try a sample or join acronyms locally.
 3. Press Enter or click the blue arrow.

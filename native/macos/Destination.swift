@@ -262,28 +262,3 @@ private struct TextSelection: Equatable {
            actual - count != length - range.length { throw DeliveryProblem.uncertain }
     }
 }
-
-// Register exactly one chord. No event tap or global keyboard monitor is needed.
-@MainActor final class InputShortcut {
-    private var hotKey: EventHotKeyRef?
-    private var handler: EventHandlerRef?
-    private let show: @MainActor () -> Void
-    init(_ show: @escaping @MainActor () -> Void) { self.show = show }
-    func register() -> Bool {
-        let target = GetApplicationEventTarget()
-        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let result = InstallEventHandler(target, { _, event, context in
-            guard let event, let context else { return OSStatus(eventNotHandledErr) }
-            var key = EventHotKeyID()
-            guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                                    nil, MemoryLayout<EventHotKeyID>.size, nil, &key) == noErr,
-                  key.signature == 0x44534849, key.id == 1 else { return OSStatus(eventNotHandledErr) }
-            let shortcut = Unmanaged<InputShortcut>.fromOpaque(context).takeUnretainedValue()
-            MainActor.assumeIsolated { shortcut.show() }
-            return noErr
-        }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        guard result == noErr else { return false }
-        return RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey),
-                                   EventHotKeyID(signature: 0x44534849, id: 1), target, 0, &hotKey) == noErr
-    }
-}

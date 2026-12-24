@@ -127,11 +127,28 @@ import WebKit
             do { _ = try TextEvents(invalid); fail("Unsafe text event accepted") } catch DeliveryProblem.manual {}
         }
     }
+    private func checkShortcuts() throws {
+        for raw in ["Dictation", "Control+Option+Space", "Option+Space", "F5", "F13", "Shift+Command+Return", "Control+Slash"] {
+            guard ShortcutSpec.parse(raw) != nil else { fail("Rejected valid shortcut: \(raw)") }
+        }
+        for raw in ["", "Space", "Shift+A", "Option+Control+Space", "F21"] {
+            guard ShortcutSpec.parse(raw) == nil else { fail("Accepted invalid shortcut: \(raw)") }
+        }
+        guard InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 176, flags: .maskSecondaryFn, autorepeat: 0) == .swallow(trigger: true),
+              InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 176, flags: .maskSecondaryFn, autorepeat: 1) == .swallow(trigger: false),
+              InputShortcut.classifyDictationEvent(type: .keyUp, keyCode: 176, flags: .maskSecondaryFn, autorepeat: 0) == .swallow(trigger: false),
+              InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 176, flags: [.maskSecondaryFn, .maskAlphaShift], autorepeat: 0) == .swallow(trigger: true),
+              InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 176, flags: .maskCommand, autorepeat: 0) == .passThrough,
+              InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 96, flags: [], autorepeat: 0) == .passThrough,
+              InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 49, flags: [], autorepeat: 0) == .passThrough
+        else { fail("Dictation tap classification failed") }
+    }
     func run(_ input: DesktopInput) async {
         ui = input
         do {
             try checkMeter()
             try checkDSHInput()
+            try checkShortcuts()
             input.open()
             try await act("""
             window.q = s => document.querySelector(s)

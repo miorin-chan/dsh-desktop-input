@@ -39,7 +39,7 @@ final class InputPanel: NSPanel {
     private var confirmation: NSAlert?
     private var item: NSStatusItem?
     private var shortcut: InputShortcut?
-    private var shortcutRegistered = false
+    private var configuredShortcuts = ["Dictation", "Control+Option+Space"]
     private(set) var generation = 0
     private var destination: Destination?
     private var returningFocus = false
@@ -91,6 +91,12 @@ final class InputPanel: NSPanel {
         switch event {
         case "locale": signal("locale", (value as? String) ?? NSNull())
         case "autoDictate": if let enabled = value as? Bool { signal("autoDictate", enabled) }
+        case "shortcuts":
+            if let list = value as? [String] {
+                configuredShortcuts = list
+                shortcut?.update(list)
+                applyTitle(panel.title)
+            }
         default: break
         }
     }
@@ -99,7 +105,8 @@ final class InputPanel: NSPanel {
         panel.title = resolved
         if let icon = item?.button {
             icon.image?.accessibilityDescription = resolved
-            icon.toolTip = shortcutRegistered ? resolved + " · ⌃⌥Space" : resolved
+            let active = shortcut?.activeLabels ?? []
+            icon.toolTip = active.isEmpty ? resolved : "\(resolved) · \(active.joined(separator: " / "))"
         }
     }
     private func publish(_ problem: DeliveryProblem? = nil) {
@@ -200,6 +207,7 @@ final class InputPanel: NSPanel {
         }
     }
     @objc private func changedApp(_ notification: Notification) {
+        shortcut?.refreshPermissions()
         guard active, let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier != getpid(), let destination, app.processIdentifier != destination.pid else { return }
         hide()
@@ -277,8 +285,12 @@ final class InputPanel: NSPanel {
         guard let icon = status.button else { fail("Menu bar unavailable") }
         icon.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: panel.title)
         let shortcut = InputShortcut { [weak self] in self?.open() }
+        shortcut.onStatusChange = { [weak self] in
+            guard let self else { return }
+            self.applyTitle(self.panel.title)
+        }
         self.shortcut = shortcut
-        shortcutRegistered = shortcut.register()
+        shortcut.update(configuredShortcuts)
         item = status
         applyTitle(panel.title)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changedApp(_:)),

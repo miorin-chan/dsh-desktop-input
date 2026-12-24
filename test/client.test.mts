@@ -17,8 +17,10 @@ const ID = 'dsh-desktop-input'
 const PACKAGE = `@miorin/${ID}`
 const SETTINGS = 'plugins.bundle.config'
 const LOCALES = ['en', 'zh', 'ja', 'de', 'es', 'fr', 'pt', 'ru']
+const DEFAULTS = ['Dictation', 'Control+Option+Space']
 
 assert.equal(registration.id, PACKAGE)
+const icon = name => () => h('svg', { 'data-icon': name })
 const plugin = registration.factory(name => {
   if (name === 'react') return React
   if (name === 'react/jsx-runtime') return runtime
@@ -29,6 +31,14 @@ const plugin = registration.factory(name => {
           role: 'switch', 'aria-label': label, 'aria-checked': checked,
           'aria-describedby': describedBy, disabled, onClick: () => onChange(!checked),
         }),
+      Button: ({ children, icon: glyph, variant: _v, size: _s, ...props }) =>
+        h('button', { type: 'button', ...props }, glyph, children),
+      ShortcutKeys: ({ keys }) =>
+        h('span', { className: 'keys' }, keys.map((key, index) => h('kbd', { key: index }, key))),
+      IconPlusOutlineRegular: icon('plus'),
+      IconCloseOutlineRegular: icon('close'),
+      IconRefreshOutlineRegular: icon('refresh'),
+      IconMicrophoneOutlineRegular: icon('mic'),
     }
   }
   throw new Error(`Unexpected module request: ${name}`)
@@ -44,7 +54,11 @@ function source(initial) {
   }
 }
 
-function activate(t, { form: initial = { status: 'ready', writable: true, value: { autoDictate: true } }, set } = {}) {
+function activate(t, {
+  form: initial = { status: 'ready', writable: true, value: { shortcuts: [...DEFAULTS], autoDictate: true } },
+  set,
+  recordingCalls,
+} = {}) {
   const effects = []
   const entries = new Map()
   const roots = []
@@ -55,10 +69,16 @@ function activate(t, { form: initial = { status: 'ready', writable: true, value:
     ? (field, value) => { writes.push([field, value]); return set(field, value, form) }
     : async (field, value) => {
         writes.push([field, value])
-        form.publish({ ...form.getSnapshot(), value: { [field]: value } })
+        form.publish({ ...form.getSnapshot(), value: { ...form.getSnapshot().value, [field]: value } })
         return true
       }
   plugin.apply({
+    get(name) {
+      if (name === 'shortcuts' && recordingCalls) {
+        return { recording: async active => { recordingCalls.push(active) } }
+      }
+      return undefined
+    },
     effect(install) { effects.push(install()) },
     configForms: { get(key) { assert.equal(key, ID); return form } },
     locale: { register(ns, table) { assert.equal(ns, ID); labels = table; return () => { labels = undefined } } },
@@ -119,7 +139,7 @@ test('summary view renders nothing and page view toggles optimistically via swit
   const { writes, render } = activate(t, {
     set: (_field, value, form) => new Promise(resolve => {
       resolveSave = ok => {
-        if (ok) form.publish({ ...form.getSnapshot(), value: { autoDictate: value } })
+        if (ok) form.publish({ ...form.getSnapshot(), value: { ...form.getSnapshot().value, autoDictate: value } })
         resolve(ok)
       }
     }),
@@ -141,7 +161,6 @@ test('summary view renders nothing and page view toggles optimistically via swit
   assert.equal(toggle.getAttribute('aria-checked'), 'false')
   assert.equal(toggle.disabled, false)
 
-  // Clicking the title text toggles the switch back on.
   const title = [...page.querySelectorAll('*')].find(el => el.children.length === 0 && el.textContent === '打开时默认语音输入')
   assert.ok(title)
   await React.act(async () => { title.click() })
@@ -151,7 +170,74 @@ test('summary view renders nothing and page view toggles optimistically via swit
   assert.equal(toggle.disabled, false)
 })
 
-test('failed save restores prior state with error feedback and read-only disables the switch', async t => {
+test('shortcuts list supports remove, empty state, one-click Dictation add, recording, cancel, and reset', async t => {
+  const recordingCalls = []
+  const { writes, render } = activate(t, { recordingCalls })
+  const page = await render('page', 'en')
+
+  const chips = () => [...page.querySelectorAll('[data-shortcut]')].map(el => el.dataset.shortcut)
+  assert.deepEqual(chips(), DEFAULTS)
+  const buttonByText = text => [...page.querySelectorAll('button')].find(b => b.textContent?.includes(text))
+
+  // Add Dictation button is hidden while Dictation is already present, reset is disabled.
+  assert.equal(buttonByText('Add Dictation (F5)'), undefined)
+  const reset = page.querySelector('button[aria-label="Restore default shortcuts"]')
+  assert.ok(reset && reset.disabled)
+
+  // Remove Dictation -> reveals one-click Add Dictation button.
+  await React.act(async () => {
+    page.querySelector('[data-shortcut="Dictation"] .dsh-di-chip-remove').click()
+  })
+  assert.deepEqual(writes.at(-1), ['shortcuts', ['Control+Option+Space']])
+  assert.deepEqual(chips(), ['Control+Option+Space'])
+  assert.equal(reset.disabled, false)
+  assert.ok(buttonByText('Add Dictation (F5)'))
+
+  // Remove remaining shortcut -> shows empty state text.
+  await React.act(async () => {
+    page.querySelector('[data-shortcut="Control+Option+Space"] .dsh-di-chip-remove').click()
+  })
+  assert.deepEqual(writes.at(-1), ['shortcuts', []])
+  assert.deepEqual(chips(), [])
+  assert.ok(page.textContent.includes('No shortcuts set'))
+
+  // One-click add Dictation.
+  await React.act(async () => { buttonByText('Add Dictation (F5)').click() })
+  assert.deepEqual(writes.at(-1), ['shortcuts', ['Dictation']])
+  assert.deepEqual(chips(), ['Dictation'])
+
+  // Start recording -> suspends DSH shortcuts; bare KeyA shows modifier hint and stays recording.
+  await React.act(async () => { buttonByText('Record shortcut').click() })
+  assert.deepEqual(recordingCalls, [true])
+  await React.act(async () => {
+    dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code: 'KeyA', key: 'a', bubbles: true, cancelable: true }))
+  })
+  assert.ok(page.textContent.includes('Include ⌃, ⌥, or ⌘'))
+
+  // Press Alt+Space -> records Option+Space and resumes DSH shortcuts.
+  await React.act(async () => {
+    dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code: 'Space', key: ' ', altKey: true, bubbles: true, cancelable: true }))
+  })
+  assert.deepEqual(writes.at(-1), ['shortcuts', ['Dictation', 'Option+Space']])
+  assert.deepEqual(recordingCalls, [true, false])
+  assert.deepEqual(chips(), ['Dictation', 'Option+Space'])
+
+  // Start recording and press Escape -> cancels cleanly without writing.
+  const writeCount = writes.length
+  await React.act(async () => { buttonByText('Record shortcut').click() })
+  await React.act(async () => {
+    dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  assert.equal(writes.length, writeCount)
+  assert.deepEqual(recordingCalls, [true, false, true, false])
+
+  // Reset restores both default shortcuts.
+  await React.act(async () => { reset.click() })
+  assert.deepEqual(writes.at(-1), ['shortcuts', DEFAULTS])
+  assert.deepEqual(chips(), DEFAULTS)
+})
+
+test('failed save restores prior state with error feedback and read-only disables controls', async t => {
   const { writes, render } = activate(t, { set: async () => false })
   const page = await render('page', 'en')
   const toggle = page.querySelector('[role="switch"]')
@@ -159,15 +245,16 @@ test('failed save restores prior state with error feedback and read-only disable
   await React.act(async () => { toggle.click() })
   assert.deepEqual(writes, [['autoDictate', false]])
   assert.equal(toggle.getAttribute('aria-checked'), 'true')
-  assert.ok(page.textContent.trim().length > 0)
   assert.ok(page.querySelector('[role="alert"], [aria-live="assertive"], [data-tone="error"]')
     || page.textContent.includes('Could not save') || page.textContent.includes('save'))
 
-  const readOnly = activate(t, { form: { status: 'ready', writable: false, value: { autoDictate: false } } })
+  const readOnly = activate(t, { form: { status: 'ready', writable: false, value: { shortcuts: [...DEFAULTS], autoDictate: false } } })
   const roPage = await readOnly.render('page', 'en')
   const roToggle = roPage.querySelector('[role="switch"]')
   assert.equal(roToggle.getAttribute('aria-checked'), 'false')
   assert.equal(roToggle.disabled, true)
+  assert.equal(roPage.querySelector('[data-shortcut="Dictation"] .dsh-di-chip-remove').disabled, true)
+  assert.equal([...roPage.querySelectorAll('button')].find(b => b.textContent?.includes('Record shortcut')).disabled, true)
   await React.act(async () => { roToggle.click() })
   assert.deepEqual(readOnly.writes, [])
 })

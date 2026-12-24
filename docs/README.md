@@ -16,9 +16,11 @@ WebKit 管理草稿、选区、输入法和编辑撤销。面板为共享控件�
 界面语言通过 Host 观察 DSH `settings` 中的 `locale.preference` 及 `settings/document-updated` 事件，
 经管道推送给辅助进程，同步更新浮窗文案、语音控件提示与菜单栏标题及工具提示。
 DSH 未设置语言时回退到 macOS `Locale.preferredLanguages` 和英文；已设置但不属于插件支持的八种语言时回退为英文。
-Host 通过 `Config.autoDictate`（默认 `true`，`volatile()`）提供「打开时默认语音输入」开关，
+Host 通过 `Config.shortcuts`（默认 `['Dictation', 'Control+Option+Space']`，
+`volatile()`）与 `Config.autoDictate`（默认 `true`，`volatile()`）提供唤起快捷键和「打开时默认语音输入」开关，
 Client 在 `plugins.bundle.config` 详情页渲染对应设置项（并调用 `settings.configure({ auto: false })` 禁用自动表单）。
-配置变更经 `loader/volatile-update` 实时推送 `autoDictate` 事件给辅助进程，无需重启或丢弃草稿。
+在详情页录入快捷键时会调用可选的 `shortcuts.recording(true/false)` 暂缓宿主快捷键拦截。
+配置变更经 `loader/volatile-update` 实时推送 `shortcuts` 和 `autoDictate` 事件给辅助进程，无需重启或丢弃草稿。
 唤起浮窗时原生端发送 `open` 事件（仅在普通目标、`unsupported` 或 `permission` 时置 `canDictate: true`，
 `protected`、`uncertain`、`changed` 与写入失败恢复不触发自动听写）；
 面板仅在草稿为空且静默预检 `catalog` 确认识别器就绪时自动启动听写，并在关闭、输入或组词开始时使进行中的预检失效。
@@ -28,7 +30,15 @@ Client 在 `plugins.bundle.config` 详情页渲染对应设置项（并调用 `s
 
 ## 唤起与上屏
 
-全局快捷键 ⌃⌥Space 与菜单栏键盘图标共用同一浮窗。快捷键注册失败时仍可使用菜单栏。
+默认全局快捷键为苹果听写键（F5，虚拟键码 `176` / `0xB0`）和 ⌃⌥Space，与菜单栏键盘图标共用同一浮窗。
+原生端 `native/macos/Shortcut.swift` 采用按需双后端：
+普通组合键及 `F1`–`F20` 仅使用 Carbon `RegisterEventHotKey` / `UnregisterEventHotKey`，
+无需事件监听或辅助功能权限；仅在已配置 `Dictation` 且 `AXIsProcessTrusted()` 为真时，
+才安装只监听 `keyDown` / `keyUp` 的主动 `CGEventTap`（`.cgSessionEventTap` + `.defaultTap`），
+吞掉裸按的键码 `176`（忽略系统自动附带的 `.maskSecondaryFn` 与 `.maskAlphaShift`）并异步触发浮窗，
+避免弹出系统听写提示或触发超时禁用。
+插件通过 `com.apple.accessibility.api` 通知与应用切换回调在权限变更后自动启用或卸载拦截器。
+未授权、快捷键被占用或列表为空时，仍可使用菜单栏图标。
 原生端在浮窗取得焦点前，通过 macOS 辅助功能接口确定原应用、编辑控件和选区。
 目标信息留在本机，无需读取目标文档全文，也不安装或切换系统输入源。
 
