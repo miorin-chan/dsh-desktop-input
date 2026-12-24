@@ -102,7 +102,7 @@ import WebKit
     }
     private func checkDSHInput() throws {
         let method = try InputMethod.dshEditor(role: kAXTextAreaRole, classes: ["hash_input"], parent: ["hash_grow"])
-        guard method == .dsh else { fail("Composer did not use text events") }
+        guard method == .unicode else { fail("Composer did not use text events") }
         for classes in [["other_input"], ["hash_input", "xterm-helper-textarea"], []] {
             do {
                 _ = try InputMethod.dshEditor(role: kAXTextAreaRole, classes: classes, parent: ["hash_grow"])

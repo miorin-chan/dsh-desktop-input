@@ -19,26 +19,19 @@ enum DeliveryProblem: String, Error {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != getpid(), !app.isTerminated else { throw DeliveryProblem.unsupported }
         guard allowed(app.bundleIdentifier), !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
-        let target = try TextSelection(app)
-        return Destination(name: app.localizedName ?? "macOS", pid: app.processIdentifier, returnFocus: target.method == .dsh) { text in
-            if target.method == .dsh {
-                // Electron reports no focused element while the panel owns the keyboard.
-                let client = AXUIElementCreateApplication(app.processIdentifier)
-                AXUIElementSetMessagingTimeout(client, 0.1)
-                let deadline = ContinuousClock.now + .milliseconds(350)
-                while client.element(kAXFocusedUIElementAttribute) == nil {
-                    guard ContinuousClock.now < deadline, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
-                    try await Task.sleep(for: .milliseconds(15))
-                }
-            }
+        let engine = EditorEngine(app)
+        let target = try TextSelection.capture(app, engine: engine)
+        return Destination(name: app.localizedName ?? "macOS", pid: app.processIdentifier, returnFocus: target.method == .unicode) { text in
             guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
             guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
             guard !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
-            let current = try TextSelection(app)
-            guard current == target, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
-            switch current.method {
-            case .selection: try current.replace(text)
-            case .dsh: try await current.input(text, into: app)
+            switch target.method {
+            case .selection:
+                guard try TextSelection(app, engine: engine) == target, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
+                try target.replace(text)
+            case .unicode:
+                try await target.awaitFocus(in: app, engine: engine)
+                try await target.input(text, into: app)
             }
         }
     }
@@ -63,6 +56,27 @@ private extension AXUIElement {
         guard let raw = read(name), CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
         return (raw as! AXUIElement)
     }
+    func settable(_ name: String) -> Bool {
+        var writable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(self, name as CFString, &writable) == .success && writable.boolValue
+    }
+    var classes: [String] { read("AXDOMClassList") as? [String] ?? [] }
+
+    // Electron IDEs expose a real textarea inside an integrated terminal. Check
+    // the surrounding widget too, without reading any text or accessible labels.
+    func rejectTerminal() throws {
+        var node: AXUIElement? = self
+        for _ in 0..<10 {
+            guard let current = node else { break }
+            let identifiers = current.classes + [current.read("AXDOMIdentifier") as? String ?? ""]
+            if identifiers.contains(where: { name in
+                let lower = name.lowercased()
+                return lower.contains("xterm") || lower.contains("terminal") || lower.contains("term-input")
+            }) { throw DeliveryProblem.protected }
+            if current.read(kAXRoleAttribute) as? String == "AXWebArea" { break }
+            node = current.element(kAXParentAttribute)
+        }
+    }
     var selection: NSRange? {
         guard let raw = read(kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
         var range = CFRange()
@@ -72,8 +86,20 @@ private extension AXUIElement {
     }
 }
 
+private enum EditorEngine {
+    case native, dsh, electron
+
+    @MainActor init(_ app: NSRunningApplication) {
+        if app.bundleIdentifier == "com.deepseek.dsh" { self = .dsh }
+        else if app.bundleIdentifier == "com.google.antigravity" || app.bundleURL.map({
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
+        }) == true { self = .electron }
+        else { self = .native }
+    }
+}
+
 enum InputMethod: Equatable {
-    case selection, dsh
+    case selection, unicode
 
     static func dshEditor(role: String, classes: [String], parent: [String]) throws -> Self {
         // Only the composer and note editor. In particular, never type into xterm's helper textarea.
@@ -83,7 +109,7 @@ enum InputMethod: Equatable {
         guard role == kAXTextAreaRole, composer || classes.contains("dsh-an-input"),
               !classes.contains(where: { $0.lowercased().contains("terminal") || $0.contains("xterm") })
         else { throw DeliveryProblem.unsupported }
-        return .dsh
+        return .unicode
     }
 }
 
@@ -121,7 +147,41 @@ private struct TextSelection: Equatable {
     let range: NSRange
     let count: Int?
 
-    @MainActor init(_ app: NSRunningApplication) throws {
+    @MainActor static func capture(_ app: NSRunningApplication, engine: EditorEngine) throws -> Self {
+        do { return try Self(app, engine: engine) }
+        catch DeliveryProblem.unsupported where engine == .electron {
+            // Chromium can defer publishing the focused web editor until an
+            // accessibility client requests the tree. Do this before taking focus.
+            let client = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(client, 0.15)
+            guard AXUIElementSetAttributeValue(client, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+            else { throw DeliveryProblem.unsupported }
+            let deadline = ContinuousClock.now + .milliseconds(240)
+            repeat {
+                Thread.sleep(forTimeInterval: 0.03)
+                guard NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
+                do { return try Self(app, engine: engine) } catch DeliveryProblem.unsupported { continue }
+            } while ContinuousClock.now < deadline
+            throw DeliveryProblem.unsupported
+        }
+    }
+
+    @MainActor func awaitFocus(in app: NSRunningApplication, engine: EditorEngine) async throws {
+        // Electron can briefly expose the window or web area before its editor.
+        let deadline = ContinuousClock.now + .milliseconds(450)
+        repeat {
+            guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
+            do {
+                let current = try Self(app, engine: engine)
+                guard current == self else { throw DeliveryProblem.changed }
+                if field.read(kAXFocusedAttribute) as? Bool == true { return }
+            } catch DeliveryProblem.unsupported {}
+            try await Task.sleep(for: .milliseconds(20))
+        } while ContinuousClock.now < deadline
+        throw DeliveryProblem.changed
+    }
+
+    @MainActor init(_ app: NSRunningApplication, engine: EditorEngine) throws {
         let client = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(client, 0.35)
         guard let field = client.element(kAXFocusedUIElementAttribute),
@@ -131,22 +191,31 @@ private struct TextSelection: Equatable {
         AXUIElementSetMessagingTimeout(window, 0.35)
         var pid: pid_t = 0
         guard AXUIElementGetPid(field, &pid) == .success, pid == app.processIdentifier,
-              let role = field.read(kAXRoleAttribute) as? String,
-              [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) else { throw DeliveryProblem.unsupported }
+              let role = field.read(kAXRoleAttribute) as? String else { throw DeliveryProblem.unsupported }
+        let textRole = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role)
+        let editable = field.read("AXEditable") as? Bool
+        guard textRole || (engine == .electron && role == kAXGroupRole && editable == true) else { throw DeliveryProblem.unsupported }
         let subrole = field.read(kAXSubroleAttribute) as? String ?? ""
         guard !["secure", "password", "terminal"].contains(where: { subrole.lowercased().contains($0) }),
               field.read("AXProtectedContent") as? Bool != true else { throw DeliveryProblem.protected }
-        var writable = DarwinBoolean(false)
-        guard field.read(kAXEnabledAttribute) as? Bool != false,
-              AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &writable) == .success,
-              writable.boolValue, let range = field.selection else { throw DeliveryProblem.unsupported }
+        guard field.read(kAXEnabledAttribute) as? Bool != false, let range = field.selection else { throw DeliveryProblem.unsupported }
         if let ranges = field.read(kAXSelectedTextRangesAttribute) as? [AXValue], ranges.count > 1 {
             throw DeliveryProblem.unsupported
         }
-        if app.bundleIdentifier == "com.deepseek.dsh" {
-            method = try .dshEditor(role: role, classes: field.read("AXDOMClassList") as? [String] ?? [],
-                parent: field.element(kAXParentAttribute)?.read("AXDOMClassList") as? [String] ?? [])
-        } else { method = .selection }
+        switch engine {
+        case .electron:
+            try field.rejectTerminal()
+            guard editable != false, field.read("AXReadOnly") as? Bool != true,
+                  editable == true || field.settable(kAXValueAttribute) || field.settable(kAXSelectedTextAttribute)
+            else { throw DeliveryProblem.unsupported }
+            method = .unicode
+        case .dsh:
+            guard field.settable(kAXSelectedTextAttribute) else { throw DeliveryProblem.unsupported }
+            method = try .dshEditor(role: role, classes: field.classes, parent: field.element(kAXParentAttribute)?.classes ?? [])
+        case .native:
+            guard field.settable(kAXSelectedTextAttribute) else { throw DeliveryProblem.unsupported }
+            method = .selection
+        }
         self.field = field
         self.window = window
         self.document = (window.read(kAXDocumentAttribute) as? String)?.hashValue
@@ -157,6 +226,7 @@ private struct TextSelection: Equatable {
 
     @MainActor func input(_ text: String, into app: NSRunningApplication) async throws {
         let events = try TextEvents(text)
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
         guard field.read(kAXFocusedAttribute) as? Bool == true, field.selection == range,
               NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
         events.down.postToPid(app.processIdentifier)
