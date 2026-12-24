@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Saisie sur le bureau",
-    "description": "Dans DSH Desktop sur Mac, cliquez sur l’icône de clavier dans la barre des menus pour ouvrir l’éditeur flottant et supprimer les espaces dans les sigles comme « A P I ». Une fois la saisie validée, le texte est inséré uniquement dans le champ de test intégré."
+    "description": "Appuyez sur ⌃⌥Espace pour rédiger dans l’éditeur flottant et insérer le texte dans les apps Mac compatibles avec l’autorisation d’accessibilité. L’envoi d’audio au service de dictée en ligne ou de texte à un modèle via le plugin de révision peut entraîner des frais."
   }
 }

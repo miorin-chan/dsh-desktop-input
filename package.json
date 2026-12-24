@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "description": "Try a floating editor on Mac.",
+  "description": "Type, dictate and review text in a floating editor, then insert it into a supported Mac app.",
   "type": "module",
   "keywords": [
     "deepseek-harness",

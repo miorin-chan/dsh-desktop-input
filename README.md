@@ -2,48 +2,63 @@
 
 [简体中文](README.zh.md)
 
-Type, dictate and review text in a floating editor in DSH Desktop on Mac.
-It writes only to its own test field.
-Typing and local acronym merging work without a microphone or a model.
-No accessibility access or input source is required.
+Place the cursor in a Mac app and press **⌃⌥Space** to open the DSH floating editor.
+Type or dictate, review the draft and press Enter to insert it at the original cursor position.
+The plugin writes to supported text fields.
+It never sends messages or installs or switches input sources.
 
-## Build and use
+## Install and grant access
 
-Use a Mac with Swift 6, Node.js 24 and pnpm. This prototype links local development builds of `cs-ai-acronyms`,
+Use a Mac with Swift 6, Node.js 24 and pnpm. This plugin links local development builds of `cs-ai-acronyms`,
 `text-morphisms` and `dsh-voice-dictation` under `../../packages/`.
 Build those first. Run `pnpm install --frozen-lockfile` and `npm run build` here.
 Choose this directory under **Plugins → Add plugin** in DSH Desktop.
 
-1. Click the keyboard icon in the macOS menu bar and start typing.
-   The single row expands when the text wraps.
-   Press Enter or click the blue arrow to insert, or use Shift+Enter for a new line.
-   The test field appears below after the first insertion.
-   Keep typing to append another sentence.
-2. Click the microphone or press ⇧⌘D in the editor to start dictation.
-   Watch the waveform and timer. Press Enter or ⇧⌘D to stop and transcribe, or Escape to discard.
-   Switching windows during recording discards the audio.
-   If you edit while waiting, preview the result and choose where to insert it or copy it.
-3. Enable manual or automatic refinement in the dictation refinement plugin.
-   Use the sparkle button for a transcript or selection.
-   During automatic refinement you can keep the original.
-   In review, click a highlight to undo or restore one change.
-   Use the curved arrow for the passage and the checkmark to finish.
-4. Open **+** to paste, try a sample, join acronyms or open the test field.
-   With a draft ready, click a position or select text in the test field and press Enter to insert or replace.
-   Reopening the editor collapses any previous selection to its end.
+Inserting text into another app requires macOS Accessibility permission.
+Allow the item named in the macOS prompt under **System Settings → Privacy & Security → Accessibility**.
+Typing and local acronym merging work without a microphone or a model.
+
+## Insert or replace text
+
+1. Click where you want to insert text or select the text to replace in a local app.
+   Press **⌃⌥Space** (Control + Option + Space).
+   If the shortcut is taken, click the keyboard icon in the menu bar.
+2. Type or paste into the floating editor. Use Shift+Enter for a new line.
+   Open **+** to try a sample or join acronyms locally.
+3. Press Enter or click the blue arrow.
+   After a successful insertion the editor closes and focus returns to the app.
+   Press Esc while editing to hide the editor and keep the draft.
+
+After switching apps, open the editor again at the new destination.
+Password fields, terminal apps and some custom editors are unsupported.
+If permission is missing, the destination is uncertain or insertion fails, the draft stays available to copy manually.
+The plugin never reads the entire document, simulates a send keystroke or pastes automatically.
+Drafts live in memory until you disable **Desktop input** or quit DSH.
+If the helper stops, re-enable the plugin.
+
+## Dictation and refinement
+
+Click the microphone or press ⇧⌘D in the editor to start dictation.
+Watch the waveform and timer. Press Enter or ⇧⌘D or click the stop button to transcribe.
+Cancel, press Esc or switch windows to discard the recording.
+If you edit while waiting, preview the result and choose where to insert it or copy it.
+
+Enable manual or automatic refinement in the **Dictation refinement** plugin.
+Use the sparkle button for a transcript or selection.
+During automatic refinement you can keep the original.
+In review, click a highlight to undo or restore one change.
+Use the curved arrow for the passage and the checkmark to finish.
 
 Dictation uses your DSH speech provider and language.
 Allow microphone access on first use. Cloud recognition asks you to confirm the service before recording.
 Model refinement sends the dictated passage or selected text to the configured model.
+Cloud recognition and model refinement may incur charges.
 The editor has no chat session and supplies no session vocabulary or examples.
 
-Closing either window hides both and keeps the draft in memory.
-Disabling **Desktop input** or quitting DSH discards it.
-If the helper stops, re-enable the plugin.
-Other apps and platforms are outside this prototype.
+## Development checks
 
 Run `npm test` and `npm run check` with DSH development environment variables available.
-On Mac the tests briefly create a menu bar icon and exercise WebKit and AppKit in hidden windows
+On Mac the tests briefly create a menu bar icon and exercise the WebKit editor in a hidden window
 with simulated levels and service replies.
 
 [Project documentation](docs/README.md)

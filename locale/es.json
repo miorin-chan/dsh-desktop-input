@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Entrada de texto en el escritorio",
-    "description": "En DSH Desktop para Mac, haga clic en el icono del teclado de la barra de menús para abrir el editor flotante y quitar los espacios de siglas como «A P I». Al confirmar, el texto se inserta solo en el campo de prueba incluido."
+    "description": "Pulse ⌃⌥Espacio para abrir el editor flotante e insertar texto en apps de Mac compatibles con permiso de Accesibilidad. El envío de audio al proveedor de dictado en la nube o de texto a un modelo mediante el complemento de revisión puede generar cargos."
   }
 }

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "桌面输入",
-    "description": "在 Mac 上运行 DSH 桌面版时，点击菜单栏的键盘图标打开输入浮窗，可将「A P I」合并为「API」。确认后文字只会插入自带的实验接收框。",
+    "description": "按 ⌃⌥Space 打开浮窗，将定稿写回 Mac 应用需辅助功能权限。云端听写会发送录音，听写润色插件可将文字发给模型，服务可能收费。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

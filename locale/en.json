@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Desktop input",
-    "description": "In DSH Desktop on Mac, click the keyboard icon in the menu bar to open a floating editor and join acronyms like A P I. Confirm to insert text only into the built-in test field.",
+    "description": "Press ⌃⌥Space to draft in a floating editor and insert into supported Mac apps with Accessibility permission. Cloud dictation sends audio to your provider, and the Dictation refinement plugin can send text to a model, potentially incurring charges.",
     "detail": "docs/DETAIL.md"
   }
 }

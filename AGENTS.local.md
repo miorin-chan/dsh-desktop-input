@@ -22,7 +22,10 @@ in the workspace root's `AGENTS.local.md` and `.agents/skills/`; keep only rules
   Keep the factory side-effect-free and release resources in `apply` via `ctx.effect` or `ctx.on`.
 - Keep Host lifecycle code in `src/host/`, portable editor code in `src/panel/`,
   and system integration in `native/<platform>/`.
-  The helper owns the destination. Keep the receiver and surrounding draft out of Host IPC.
+  The helper owns the destination.
+  Keep application identity, selection and surrounding draft out of Host IPC.
+  Write only through the original writable selection after rechecking focus.
+  Never simulate a send key or retry an uncertain write.
   Allow only the requested recording or refinement passage to reach the configured service.
   Keep content, recordings and service diagnostics out of logs.
   `index.js`, `bin/`, and compiled `scripts/*.mjs` are build outputs ignored by Git.
