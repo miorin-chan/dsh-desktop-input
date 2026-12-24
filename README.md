@@ -14,11 +14,13 @@ Use a Mac with Swift 6, Node.js 24 and pnpm. This prototype links local developm
 Build those first. Run `pnpm install --frozen-lockfile` and `npm run build` here.
 Choose this directory under **Plugins → Add plugin** in DSH Desktop.
 
-1. Click the keyboard icon in the macOS menu bar.
-   The floating editor follows the DSH chat layout and uses your Mac’s language and light or dark appearance.
-   Open **+** to paste, try a sample or join acronyms in the selection or whole draft.
-2. Click the microphone to start dictation.
-   Watch the waveform and timer. Stop to transcribe or cancel to discard.
+1. Click the keyboard icon in the macOS menu bar and start typing.
+   The single row expands when the text wraps.
+   Press Enter or click the blue arrow to insert, or use Shift+Enter for a new line.
+   The test field appears below after the first insertion.
+   Keep typing to append another sentence.
+2. Click the microphone or press ⇧⌘D in the editor to start dictation.
+   Watch the waveform and timer. Press Enter or ⇧⌘D to stop and transcribe, or Escape to discard.
    Switching windows during recording discards the audio.
    If you edit while waiting, preview the result and choose where to insert it or copy it.
 3. Enable manual or automatic refinement in the dictation refinement plugin.
@@ -26,9 +28,9 @@ Choose this directory under **Plugins → Add plugin** in DSH Desktop.
    During automatic refinement you can keep the original.
    In review, click a highlight to undo or restore one change.
    Use the curved arrow for the passage and the checkmark to finish.
-4. Click the blue arrow or press Enter to replace the selected text in the test field.
-   Shift+Enter starts a line. After inserting, moving the cursor or reopening the windows,
-   choose **Use current selection** before inserting again.
+4. Open **+** to paste, try a sample, join acronyms or open the test field.
+   Choose **Use current selection** if you move the cursor or edit the test field,
+   or if you reopen the editor with text selected for replacement.
 
 Dictation uses your DSH speech provider and language.
 Allow microphone access on first use. Cloud recognition asks you to confirm the service before recording.
