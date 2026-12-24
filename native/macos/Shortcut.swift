@@ -14,52 +14,46 @@ enum ShortcutSpec: Equatable, Hashable {
     }
 
     private static let modifierOrder: [(name: String, carbon: UInt32, symbol: String)] = [
-        ("Control", UInt32(controlKey), "⌃"),
-        ("Option", UInt32(optionKey), "⌥"),
-        ("Shift", UInt32(shiftKey), "⇧"),
-        ("Command", UInt32(cmdKey), "⌘"),
+        ("Control", UInt32(controlKey), "⌃"), ("Option", UInt32(optionKey), "⌥"),
+        ("Shift", UInt32(shiftKey), "⇧"), ("Command", UInt32(cmdKey), "⌘"),
     ]
 
-    private static let keys: [String: (code: Int, label: String, functionKey: Bool)] = [
-        "A": (kVK_ANSI_A, "A", false), "B": (kVK_ANSI_B, "B", false), "C": (kVK_ANSI_C, "C", false),
-        "D": (kVK_ANSI_D, "D", false), "E": (kVK_ANSI_E, "E", false), "F": (kVK_ANSI_F, "F", false),
-        "G": (kVK_ANSI_G, "G", false), "H": (kVK_ANSI_H, "H", false), "I": (kVK_ANSI_I, "I", false),
-        "J": (kVK_ANSI_J, "J", false), "K": (kVK_ANSI_K, "K", false), "L": (kVK_ANSI_L, "L", false),
-        "M": (kVK_ANSI_M, "M", false), "N": (kVK_ANSI_N, "N", false), "O": (kVK_ANSI_O, "O", false),
-        "P": (kVK_ANSI_P, "P", false), "Q": (kVK_ANSI_Q, "Q", false), "R": (kVK_ANSI_R, "R", false),
-        "S": (kVK_ANSI_S, "S", false), "T": (kVK_ANSI_T, "T", false), "U": (kVK_ANSI_U, "U", false),
-        "V": (kVK_ANSI_V, "V", false), "W": (kVK_ANSI_W, "W", false), "X": (kVK_ANSI_X, "X", false),
-        "Y": (kVK_ANSI_Y, "Y", false), "Z": (kVK_ANSI_Z, "Z", false),
-        "0": (kVK_ANSI_0, "0", false), "1": (kVK_ANSI_1, "1", false), "2": (kVK_ANSI_2, "2", false),
-        "3": (kVK_ANSI_3, "3", false), "4": (kVK_ANSI_4, "4", false), "5": (kVK_ANSI_5, "5", false),
-        "6": (kVK_ANSI_6, "6", false), "7": (kVK_ANSI_7, "7", false), "8": (kVK_ANSI_8, "8", false),
-        "9": (kVK_ANSI_9, "9", false),
-        "F1": (kVK_F1, "F1", true), "F2": (kVK_F2, "F2", true), "F3": (kVK_F3, "F3", true),
-        "F4": (kVK_F4, "F4", true), "F5": (kVK_F5, "F5", true), "F6": (kVK_F6, "F6", true),
-        "F7": (kVK_F7, "F7", true), "F8": (kVK_F8, "F8", true), "F9": (kVK_F9, "F9", true),
-        "F10": (kVK_F10, "F10", true), "F11": (kVK_F11, "F11", true), "F12": (kVK_F12, "F12", true),
-        "F13": (kVK_F13, "F13", true), "F14": (kVK_F14, "F14", true), "F15": (kVK_F15, "F15", true),
-        "F16": (kVK_F16, "F16", true), "F17": (kVK_F17, "F17", true), "F18": (kVK_F18, "F18", true),
-        "F19": (kVK_F19, "F19", true), "F20": (kVK_F20, "F20", true),
-        "Space": (kVK_Space, "Space", false), "Return": (kVK_Return, "↩", false),
-        "Tab": (kVK_Tab, "⇥", false), "Backspace": (kVK_Delete, "⌫", false),
-        "Delete": (kVK_ForwardDelete, "⌦", false),
-        "Up": (kVK_UpArrow, "↑", false), "Down": (kVK_DownArrow, "↓", false),
-        "Left": (kVK_LeftArrow, "←", false), "Right": (kVK_RightArrow, "→", false),
-        "Home": (kVK_Home, "↖", false), "End": (kVK_End, "↘", false),
-        "PageUp": (kVK_PageUp, "⇞", false), "PageDown": (kVK_PageDown, "⇟", false),
-        "Minus": (kVK_ANSI_Minus, "-", false), "Equal": (kVK_ANSI_Equal, "=", false),
-        "BracketLeft": (kVK_ANSI_LeftBracket, "[", false), "BracketRight": (kVK_ANSI_RightBracket, "]", false),
-        "Backslash": (kVK_ANSI_Backslash, "\\", false), "Semicolon": (kVK_ANSI_Semicolon, ";", false),
-        "Quote": (kVK_ANSI_Quote, "'", false), "Backquote": (kVK_ANSI_Grave, "`", false),
-        "Comma": (kVK_ANSI_Comma, ",", false), "Period": (kVK_ANSI_Period, ".", false),
-        "Slash": (kVK_ANSI_Slash, "/", false),
+    private static let keys: [String: Int] = [
+        "A": kVK_ANSI_A, "B": kVK_ANSI_B, "C": kVK_ANSI_C, "D": kVK_ANSI_D, "E": kVK_ANSI_E,
+        "F": kVK_ANSI_F, "G": kVK_ANSI_G, "H": kVK_ANSI_H, "I": kVK_ANSI_I, "J": kVK_ANSI_J,
+        "K": kVK_ANSI_K, "L": kVK_ANSI_L, "M": kVK_ANSI_M, "N": kVK_ANSI_N, "O": kVK_ANSI_O,
+        "P": kVK_ANSI_P, "Q": kVK_ANSI_Q, "R": kVK_ANSI_R, "S": kVK_ANSI_S, "T": kVK_ANSI_T,
+        "U": kVK_ANSI_U, "V": kVK_ANSI_V, "W": kVK_ANSI_W, "X": kVK_ANSI_X, "Y": kVK_ANSI_Y, "Z": kVK_ANSI_Z,
+        "0": kVK_ANSI_0, "1": kVK_ANSI_1, "2": kVK_ANSI_2, "3": kVK_ANSI_3, "4": kVK_ANSI_4,
+        "5": kVK_ANSI_5, "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9,
+        "F1": kVK_F1, "F2": kVK_F2, "F3": kVK_F3, "F4": kVK_F4, "F5": kVK_F5,
+        "F6": kVK_F6, "F7": kVK_F7, "F8": kVK_F8, "F9": kVK_F9, "F10": kVK_F10,
+        "F11": kVK_F11, "F12": kVK_F12, "F13": kVK_F13, "F14": kVK_F14, "F15": kVK_F15,
+        "F16": kVK_F16, "F17": kVK_F17, "F18": kVK_F18, "F19": kVK_F19, "F20": kVK_F20,
+        "Space": kVK_Space, "Return": kVK_Return, "Tab": kVK_Tab,
+        "Backspace": kVK_Delete, "Delete": kVK_ForwardDelete,
+        "Up": kVK_UpArrow, "Down": kVK_DownArrow, "Left": kVK_LeftArrow, "Right": kVK_RightArrow,
+        "Home": kVK_Home, "End": kVK_End, "PageUp": kVK_PageUp, "PageDown": kVK_PageDown,
+        "Minus": kVK_ANSI_Minus, "Equal": kVK_ANSI_Equal,
+        "BracketLeft": kVK_ANSI_LeftBracket, "BracketRight": kVK_ANSI_RightBracket,
+        "Backslash": kVK_ANSI_Backslash, "Semicolon": kVK_ANSI_Semicolon,
+        "Quote": kVK_ANSI_Quote, "Backquote": kVK_ANSI_Grave,
+        "Comma": kVK_ANSI_Comma, "Period": kVK_ANSI_Period, "Slash": kVK_ANSI_Slash,
+    ]
+
+    private static let glyphs: [String: String] = [
+        "Return": "↩", "Tab": "⇥", "Backspace": "⌫", "Delete": "⌦",
+        "Up": "↑", "Down": "↓", "Left": "←", "Right": "→",
+        "Home": "↖", "End": "↘", "PageUp": "⇞", "PageDown": "⇟",
+        "Minus": "-", "Equal": "=", "BracketLeft": "[", "BracketRight": "]",
+        "Backslash": "\\", "Semicolon": ";", "Quote": "'", "Backquote": "`",
+        "Comma": ",", "Period": ".", "Slash": "/",
     ]
 
     static func parse(_ raw: String) -> ShortcutSpec? {
         if raw == "Dictation" { return .dictation }
         let parts = raw.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-        guard let keyName = parts.last, let entry = keys[keyName] else { return nil }
+        guard let keyName = parts.last, let code = keys[keyName] else { return nil }
         var orderIndex = 0
         var carbon: UInt32 = 0
         var label = ""
@@ -72,8 +66,9 @@ enum ShortcutSpec: Equatable, Hashable {
             if part != "Shift" { hasPrimary = true }
             orderIndex = found + 1
         }
-        guard entry.functionKey || hasPrimary else { return nil }
-        return .chord(keyCode: UInt32(entry.code), modifiers: carbon, label: label + entry.label)
+        let functionKey = keyName.count >= 2 && keyName.hasPrefix("F")
+        guard functionKey || hasPrimary else { return nil }
+        return .chord(keyCode: UInt32(code), modifiers: carbon, label: label + (glyphs[keyName] ?? keyName))
     }
 }
 
@@ -92,20 +87,20 @@ enum TapDecision: Equatable {
     private static let trustNotification = NSNotification.Name("com.apple.accessibility.api")
 
     private let show: @MainActor () -> Void
-    private let live: Bool
+    private let onChange: @MainActor () -> Void
     private var specs: [ShortcutSpec] = []
     private var hotKeys: [UInt32: EventHotKeyRef] = [:]
+    private var registeredChordLabels = Set<String>()
     private var handler: EventHandlerRef?
     private var nextHotKeyId: UInt32 = 1
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
     private var trustObserver: NSObjectProtocol?
     private(set) var activeLabels: [String] = []
-    var onStatusChange: (@MainActor () -> Void)?
 
-    init(live: Bool = true, _ show: @escaping @MainActor () -> Void) {
-        self.live = live
+    init(_ show: @escaping @MainActor () -> Void, onChange: @escaping @MainActor () -> Void = {}) {
         self.show = show
+        self.onChange = onChange
     }
 
     static func classifyDictationEvent(type: CGEventType, keyCode: Int64, flags: CGEventFlags, autorepeat: Int64) -> TapDecision {
@@ -117,84 +112,58 @@ enum TapDecision: Equatable {
 
     func update(_ rawList: [String]) {
         var seen = Set<ShortcutSpec>()
-        specs = rawList.compactMap(ShortcutSpec.parse).filter { seen.insert($0).inserted }
-        apply()
-    }
-
-    func refreshPermissions() {
-        let wantsDictation = live && specs.contains(.dictation)
-        let trusted = AXIsProcessTrusted()
-        if wantsDictation && trusted && tap == nil {
-            installTap()
-            updateActiveLabels(notify: true)
-        } else if (!wantsDictation || !trusted) && tap != nil {
-            uninstallTap()
-            updateActiveLabels(notify: true)
-        }
-    }
-
-    func unregisterAll() {
-        specs = []
-        unregisterChords()
-        uninstallTap()
-        removeTrustObserver()
-        updateActiveLabels(notify: false)
-    }
-
-    private var registeredChordLabels = Set<String>()
-
-    private func apply() {
+        let next = rawList.compactMap(ShortcutSpec.parse).filter { seen.insert($0).inserted }
+        guard next != specs else { refreshPermissions(); return }
+        specs = next
         unregisterChords()
         registeredChordLabels.removeAll()
         let chords = specs.compactMap { spec -> (UInt32, UInt32, String)? in
             guard case .chord(let keyCode, let modifiers, let label) = spec else { return nil }
             return (keyCode, modifiers, label)
         }
-        if live && !chords.isEmpty && ensureHandler() {
+        if !chords.isEmpty && ensureHandler() {
             let target = GetApplicationEventTarget()
             for (keyCode, modifiers, label) in chords {
                 let id = nextHotKeyId
                 nextHotKeyId &+= 1
                 var ref: EventHotKeyRef?
-                let status = RegisterEventHotKey(keyCode, modifiers,
-                    EventHotKeyID(signature: Self.signature, id: id), target, 0, &ref)
-                if status == noErr, let ref {
+                if RegisterEventHotKey(keyCode, modifiers,
+                    EventHotKeyID(signature: Self.signature, id: id), target, 0, &ref) == noErr, let ref {
                     hotKeys[id] = ref
                     registeredChordLabels.insert(label)
                 }
             }
         }
-        if live && specs.contains(.dictation) {
-            installTrustObserver()
-            if AXIsProcessTrusted() {
-                if tap == nil { installTap() }
-            } else {
-                uninstallTap()
-            }
-        } else {
-            uninstallTap()
-            removeTrustObserver()
-        }
-        updateActiveLabels(notify: false)
+        if specs.contains(.dictation) { installTrustObserver() } else { removeTrustObserver() }
+        syncTap(notify: true)
     }
 
-    private func updateActiveLabels(notify: Bool) {
+    func refreshPermissions() {
+        syncTap(notify: true)
+    }
+
+    private func syncTap(notify: Bool) {
+        if specs.contains(.dictation) && AXIsProcessTrusted() {
+            installTap()
+        } else {
+            uninstallTap()
+        }
         let next = specs.compactMap { spec -> String? in
             switch spec {
-            case .dictation: return tap != nil ? spec.label : nil
-            case .chord(_, _, let label): return registeredChordLabels.contains(label) ? label : nil
+            case .dictation: tap != nil ? spec.label : nil
+            case .chord(_, _, let label): registeredChordLabels.contains(label) ? label : nil
             }
         }
         if next != activeLabels {
             activeLabels = next
-            if notify { onStatusChange?() }
+            if notify { onChange() }
         }
     }
 
     private func ensureHandler() -> Bool {
         if handler != nil { return true }
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let result = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+        return InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
             var key = EventHotKeyID()
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
@@ -206,8 +175,7 @@ enum TapDecision: Equatable {
                 shortcut.show()
                 return noErr
             }
-        }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        return result == noErr
+        }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler) == noErr
     }
 
     private func unregisterChords() {
@@ -235,11 +203,8 @@ enum TapDecision: Equatable {
     }
 
     private func handleTapDisabled() {
-        if AXIsProcessTrusted(), let tap {
-            CGEvent.tapEnable(tap: tap, enable: true)
-        } else {
-            refreshPermissions()
-        }
+        if AXIsProcessTrusted(), let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        else { refreshPermissions() }
     }
 
     private func installTap() {
@@ -252,28 +217,22 @@ enum TapDecision: Equatable {
                 DispatchQueue.main.async { MainActor.assumeIsolated { owner.handleTapDisabled() } }
                 return Unmanaged.passUnretained(event)
             }
-            let decision = InputShortcut.classifyDictationEvent(
+            switch InputShortcut.classifyDictationEvent(
                 type: type,
                 keyCode: event.getIntegerValueField(.keyboardEventKeycode),
                 flags: event.flags,
                 autorepeat: event.getIntegerValueField(.keyboardEventAutorepeat)
-            )
-            switch decision {
+            ) {
             case .passThrough:
                 return Unmanaged.passUnretained(event)
             case .swallow(let trigger):
-                if trigger {
-                    DispatchQueue.main.async { MainActor.assumeIsolated { owner.show() } }
-                }
+                if trigger { DispatchQueue.main.async { MainActor.assumeIsolated { owner.show() } } }
                 return nil
             }
         }
         guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: CGEventMask(mask),
-            callback: callback,
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+            eventsOfInterest: CGEventMask(mask), callback: callback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return }
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {

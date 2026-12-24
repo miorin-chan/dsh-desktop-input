@@ -39,7 +39,6 @@ final class InputPanel: NSPanel {
     private var confirmation: NSAlert?
     private var item: NSStatusItem?
     private var shortcut: InputShortcut?
-    private var configuredShortcuts = ["Dictation", "Control+Option+Space"]
     private(set) var generation = 0
     private var destination: Destination?
     private var returningFocus = false
@@ -91,12 +90,7 @@ final class InputPanel: NSPanel {
         switch event {
         case "locale": signal("locale", (value as? String) ?? NSNull())
         case "autoDictate": if let enabled = value as? Bool { signal("autoDictate", enabled) }
-        case "shortcuts":
-            if let list = value as? [String] {
-                configuredShortcuts = list
-                shortcut?.update(list)
-                applyTitle(panel.title)
-            }
+        case "shortcuts": if let list = value as? [String] { shortcut?.update(list) }
         default: break
         }
     }
@@ -284,13 +278,12 @@ final class InputPanel: NSPanel {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let icon = status.button else { fail("Menu bar unavailable") }
         icon.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: panel.title)
-        let shortcut = InputShortcut { [weak self] in self?.open() }
-        shortcut.onStatusChange = { [weak self] in
+        let shortcut = InputShortcut({ [weak self] in self?.open() }, onChange: { [weak self] in
             guard let self else { return }
             self.applyTitle(self.panel.title)
-        }
+        })
         self.shortcut = shortcut
-        shortcut.update(configuredShortcuts)
+        shortcut.update(["Dictation", "Control+Option+Space"])
         item = status
         applyTitle(panel.title)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changedApp(_:)),

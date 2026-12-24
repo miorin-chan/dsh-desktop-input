@@ -131,9 +131,13 @@ import WebKit
         for raw in ["Dictation", "Control+Option+Space", "Option+Space", "F5", "F13", "Shift+Command+Return", "Control+Slash"] {
             guard ShortcutSpec.parse(raw) != nil else { fail("Rejected valid shortcut: \(raw)") }
         }
-        for raw in ["", "Space", "Shift+A", "Option+Control+Space", "F21"] {
+        for raw in ["", "F", "Space", "Shift+A", "Option+Control+Space", "F21"] {
             guard ShortcutSpec.parse(raw) == nil else { fail("Accepted invalid shortcut: \(raw)") }
         }
+        guard ShortcutSpec.parse("Control+F")?.label == "⌃F",
+              ShortcutSpec.parse("Control+Option+Space")?.label == "⌃⌥Space",
+              ShortcutSpec.parse("Shift+Command+Return")?.label == "⇧⌘↩"
+        else { fail("Unexpected shortcut label") }
         guard InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 176, flags: .maskSecondaryFn, autorepeat: 0) == .swallow(trigger: true),
               InputShortcut.classifyDictationEvent(type: .keyDown, keyCode: 176, flags: .maskSecondaryFn, autorepeat: 1) == .swallow(trigger: false),
               InputShortcut.classifyDictationEvent(type: .keyUp, keyCode: 176, flags: .maskSecondaryFn, autorepeat: 0) == .swallow(trigger: false),

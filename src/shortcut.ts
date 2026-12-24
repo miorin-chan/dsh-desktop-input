@@ -1,10 +1,8 @@
 export const DICTATION_SHORTCUT = 'Dictation'
-export const DEFAULT_CHORD_SHORTCUT = 'Control+Option+Space'
-export const DEFAULT_SHORTCUTS = [DICTATION_SHORTCUT, DEFAULT_CHORD_SHORTCUT] as const
+export const DEFAULT_SHORTCUTS = [DICTATION_SHORTCUT, 'Control+Option+Space'] as const
 export const MAX_SHORTCUTS = 16
-export const MODIFIERS = ['Control', 'Option', 'Shift', 'Command'] as const
 
-export type ShortcutModifier = (typeof MODIFIERS)[number]
+export type ShortcutModifier = 'Control' | 'Option' | 'Shift' | 'Command'
 export type ParsedShortcut =
   | { readonly kind: 'dictation' }
   | { readonly kind: 'chord'; readonly modifiers: readonly ShortcutModifier[]; readonly key: string }
@@ -16,73 +14,25 @@ export type ParsedShortcut =
 export const SHORTCUT_PATTERN = /^(?:Dictation|(?:Control\+)?(?:Option\+)?(?:Shift\+)?(?:Command\+)?F(?:[1-9]|1[0-9]|20)|(?:Control\+(?:Option\+)?(?:Shift\+)?(?:Command\+)?|Option\+(?:Shift\+)?(?:Command\+)?|(?:Shift\+)?Command\+)(?:[A-Z0-9]|Space|Return|Tab|Backspace|Delete|Up|Down|Left|Right|Home|End|PageUp|PageDown|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash))$/
 
 const MODIFIER_SYMBOLS: Readonly<Record<ShortcutModifier, string>> = {
-  Control: '⌃',
-  Option: '⌥',
-  Shift: '⇧',
-  Command: '⌘',
+  Control: '⌃', Option: '⌥', Shift: '⇧', Command: '⌘',
 }
 
 const KEY_LABELS: Readonly<Record<string, string>> = {
-  Space: 'Space',
-  Return: '↩',
-  Tab: '⇥',
-  Backspace: '⌫',
-  Delete: '⌦',
-  Up: '↑',
-  Down: '↓',
-  Left: '←',
-  Right: '→',
-  Home: '↖',
-  End: '↘',
-  PageUp: '⇞',
-  PageDown: '⇟',
-  Minus: '-',
-  Equal: '=',
-  BracketLeft: '[',
-  BracketRight: ']',
-  Backslash: '\\',
-  Semicolon: ';',
-  Quote: "'",
-  Backquote: '`',
-  Comma: ',',
-  Period: '.',
-  Slash: '/',
+  Space: 'Space', Return: '↩', Tab: '⇥', Backspace: '⌫', Delete: '⌦',
+  Up: '↑', Down: '↓', Left: '←', Right: '→', Home: '↖', End: '↘', PageUp: '⇞', PageDown: '⇟',
+  Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
+  Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Slash: '/',
 }
 
-const DOM_SPECIAL_KEYS: Readonly<Record<string, string>> = {
-  Space: 'Space',
-  Enter: 'Return',
-  NumpadEnter: 'Return',
-  Tab: 'Tab',
-  Backspace: 'Backspace',
-  Delete: 'Delete',
-  ArrowUp: 'Up',
-  ArrowDown: 'Down',
-  ArrowLeft: 'Left',
-  ArrowRight: 'Right',
-  Home: 'Home',
-  End: 'End',
-  PageUp: 'PageUp',
-  PageDown: 'PageDown',
-  Minus: 'Minus',
-  Equal: 'Equal',
-  BracketLeft: 'BracketLeft',
-  BracketRight: 'BracketRight',
-  Backslash: 'Backslash',
-  IntlBackslash: 'Backslash',
-  Semicolon: 'Semicolon',
-  Quote: 'Quote',
-  Backquote: 'Backquote',
-  Comma: 'Comma',
-  Period: 'Period',
-  Slash: 'Slash',
+const DOM_ALIASES: Readonly<Record<string, string>> = {
+  Enter: 'Return', NumpadEnter: 'Return', IntlBackslash: 'Backslash',
+  ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
 }
 
 const MODIFIER_CODES = new Set([
   'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight',
   'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'CapsLock', 'Fn',
 ])
-
 const FUNCTION_KEY = /^F(?:[1-9]|1[0-9]|20)$/
 
 export function parseShortcut(spec: string): ParsedShortcut | null {
@@ -93,21 +43,9 @@ export function parseShortcut(spec: string): ParsedShortcut | null {
   return { kind: 'chord', modifiers: parts as ShortcutModifier[], key }
 }
 
-export function formatShortcut(shortcut: ParsedShortcut): string {
-  return shortcut.kind === 'dictation' ? DICTATION_SHORTCUT : [...shortcut.modifiers, shortcut.key].join('+')
-}
-
-export function normalizeShortcuts(list: readonly string[] | undefined): string[] {
+export function normalizeShortcuts(list?: readonly string[]): string[] {
   if (list === undefined) return [...DEFAULT_SHORTCUTS]
-  const seen = new Set<string>()
-  const result: string[] = []
-  for (const item of list) {
-    if (typeof item !== 'string' || !SHORTCUT_PATTERN.test(item) || seen.has(item)) continue
-    seen.add(item)
-    result.push(item)
-    if (result.length >= MAX_SHORTCUTS) break
-  }
-  return result
+  return [...new Set(list.filter(item => typeof item === 'string' && SHORTCUT_PATTERN.test(item)))].slice(0, MAX_SHORTCUTS)
 }
 
 export function areDefaultShortcuts(list: readonly string[]): boolean {
@@ -132,12 +70,11 @@ export type ShortcutRecordResult =
   | { readonly kind: 'recorded'; readonly shortcut: string }
 
 function domCodeToKey(code: string): string | null {
-  const letter = /^Key([A-Z])$/.exec(code)
-  if (letter) return letter[1]
-  const digit = /^Digit([0-9])$/.exec(code)
-  if (digit) return digit[1]
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3)
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5)
   if (FUNCTION_KEY.test(code)) return code
-  return Object.hasOwn(DOM_SPECIAL_KEYS, code) ? DOM_SPECIAL_KEYS[code] : null
+  const candidate = Object.hasOwn(DOM_ALIASES, code) ? DOM_ALIASES[code] : code
+  return Object.hasOwn(KEY_LABELS, candidate) ? candidate : null
 }
 
 export function recordShortcutKeyDown(event: ShortcutRecordEvent): ShortcutRecordResult {
@@ -153,6 +90,6 @@ export function recordShortcutKeyDown(event: ShortcutRecordEvent): ShortcutRecor
   if (event.altKey) modifiers.push('Option')
   if (event.shiftKey) modifiers.push('Shift')
   if (event.metaKey) modifiers.push('Command')
-  const shortcut = formatShortcut({ kind: 'chord', modifiers, key })
+  const shortcut = [...modifiers, key].join('+')
   return SHORTCUT_PATTERN.test(shortcut) ? { kind: 'recorded', shortcut } : { kind: 'ignore' }
 }
