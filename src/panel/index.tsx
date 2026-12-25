@@ -29,10 +29,6 @@ function Composer() {
   const [wrapped, setWrapped] = useState(false)
   const [editorShown, setEditorShown] = useState(false)
   const [pendingClose, setPendingClose] = useState(false)
-  // The untouched draft was already posted once without confirmation.
-  const [posted, setPosted] = useState(false)
-  const postedRef = useRef(posted)
-  postedRef.current = posted
   const submitting = useRef(false)
   const openEpoch = useRef(0)
   const returnKey = useRef<{ generation: number; draft: string } | null>(null)
@@ -56,7 +52,6 @@ function Composer() {
         }
       } finally { replacing.current = false }
       setDraft(area.value)
-      setPosted(false)
       if (area.value !== result.text) return { kind: 'blocked' as const }
     }
     return result
@@ -73,7 +68,6 @@ function Composer() {
     }
     setPendingClose(false)
     setDraft(area.value)
-    setPosted(false)
     hint('')
   }
   const local = useMemo(() => createPassageRefinement(() => ({
@@ -103,7 +97,7 @@ function Composer() {
   const destination = compatible ? `${name} · ${t.unconfirmed}` : name
   const ready = compatible ? t.compatibleReady : t.ready
   const multiline = compatible && lineBreak.test(draft)
-  const notice = multiline ? 'multiline' : posted ? 'posted' : note
+  const notice = multiline ? 'multiline' : note
   const canInsert = generation > 0 && !busy && !composing && !sending && present && !multiline
   const compactVoice = voice.expanded && !draft && !editorShown && state.phase !== 'review'
   const compact = !problem && !notice && !manual?.review && !action?.review && (voice.expanded ? compactVoice : !wrapped)
@@ -233,8 +227,7 @@ function Composer() {
       setPendingClose(false)
       const area = field()
       const end = area.value.length
-      // Typing or dictating replaces a draft that was already posted.
-      area.setSelectionRange(postedRef.current ? 0 : end, end)
+      area.setSelectionRange(end, end)
       if (forceDictate) {
         if (!marking.current && !submitting.current && current.current.available
           && !current.current.busy && !current.current.expanded) {
@@ -279,11 +272,17 @@ function Composer() {
       current.current.clearAction()
       local.clear()
       hint('')
-      setPosted(outcome === 'posted')
-      if (outcome === 'posted') return true
-      field().value = ''
+      const area = field()
+      if (outcome === 'posted') {
+        // Nothing proves that the text arrived, so Command+Z must still bring the draft back.
+        // WebKit records that undo step only while the field is editable.
+        area.readOnly = false
+        clearDraft()
+        return true
+      }
+      area.value = ''
       setDraft('')
-      field().focus({ preventScroll: true })
+      area.focus({ preventScroll: true })
       return true
     } finally {
       submitting.current = false
@@ -292,8 +291,7 @@ function Composer() {
   }
   async function submitOrBeep() {
     if (submitting.current) return
-    // A shortcut never repeats an unconfirmed insertion. Enter can, with the notice in view.
-    if (!read().trim() || posted) { void native('close'); return }
+    if (!read().trim()) { void native('close'); return }
     if (!canInsert || marking.current || read() !== draft) {
       void native('beep')
       return
@@ -358,7 +356,7 @@ function Composer() {
         tabIndex={hideEditor ? -1 : undefined}
         autoCorrect="off" autoCapitalize="off" autoComplete="off" onInput={() => {
           openEpoch.current += 1
-          if (!replacing.current) { setPendingClose(false); setDraft(read()); setPosted(false); hint('') }
+          if (!replacing.current) { setPendingClose(false); setDraft(read()); hint('') }
         }}
         onBlur={() => { returnKey.current = null }}
         onCompositionStart={() => { openEpoch.current += 1; setPendingClose(false); returnKey.current = null; marking.current = true; setComposing(true) }}

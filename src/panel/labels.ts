@@ -24,7 +24,6 @@ export interface Labels {
   unconfirmed: string
   compatibleReady: string
   multiline: string
-  posted: string
 }
 
 export type Language = 'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru'
@@ -44,7 +43,6 @@ const labels: Record<Language, Labels> = {
     unconfirmed: 'Field not confirmed', compatibleReady: 'Enter to insert · Single line only',
     hidden: 'Can’t detect this app’s text field. Allow inserting anyway in the plugin settings, or copy the draft manually.',
     multiline: 'Only a single line can be inserted when the text field can’t be detected. Remove the line breaks first.',
-    posted: 'This text was already passed to the app, but insertion could not be verified. Check the original field first. Typing or dictating replaces it; Enter inserts it again.',
   },
   zh: {
     manual: '这段文字无法一次上屏，请手动复制。',
@@ -61,7 +59,6 @@ const labels: Record<Language, Labels> = {
     unconfirmed: '未确认输入框', compatibleReady: 'Enter 上屏 · 仅支持单行',
     hidden: '识别不到此应用的输入框。可在插件设置中允许仍然上屏，或手动复制草稿。',
     multiline: '识别不到输入框时只能上屏单行，请先去掉换行。',
-    posted: '这段文字已交给应用，但无法确认是否写入，先到原输入框核对。直接输入或听写会替换它，按 Enter 会再次上屏。',
   },
   ja: {
     manual: '一度に挿入できません。手動でコピーしてください。',
@@ -77,7 +74,6 @@ const labels: Record<Language, Labels> = {
     unconfirmed: '入力欄未確認', compatibleReady: 'Enter で挿入 · 1 行のみ',
     hidden: 'このアプリの入力欄を認識できません。プラグイン設定でそのまま挿入できるようにするか、下書きを手動でコピーしてください。',
     multiline: '入力欄を認識できないときに挿入できるのは 1 行だけです。先に改行を削除してください。',
-    posted: 'このテキストはアプリに渡しましたが、挿入されたか確認できません。先に元の入力欄を確認してください。入力または音声入力で置き換わり、Enter でもう一度挿入します。',
   },
   de: {
     manual: 'Der Entwurf lässt sich nicht auf einmal einfügen. Bitte manuell kopieren.',
@@ -93,7 +89,6 @@ const labels: Record<Language, Labels> = {
     unconfirmed: 'Feld nicht bestätigt', compatibleReady: 'Enter zum Einfügen · Nur eine Zeile',
     hidden: 'Das Textfeld dieser App wird nicht erkannt. Erlauben Sie das Einfügen trotzdem in den Plugin-Einstellungen oder kopieren Sie den Entwurf manuell.',
     multiline: 'Wird das Textfeld nicht erkannt, lässt sich nur eine Zeile einfügen. Entfernen Sie zuerst die Zeilenumbrüche.',
-    posted: 'Dieser Text wurde bereits an die App übergeben, das Einfügen ließ sich aber nicht bestätigen. Prüfen Sie zuerst das ursprüngliche Feld. Tippen oder Diktieren ersetzt ihn, Enter fügt ihn erneut ein.',
   },
   es: {
     manual: 'No se puede insertar todo el borrador de una vez. Cópialo manualmente.',
@@ -109,7 +104,6 @@ const labels: Record<Language, Labels> = {
     unconfirmed: 'Campo sin confirmar', compatibleReady: 'Enter para insertar · Solo una línea',
     hidden: 'No se detecta el campo de texto de esta app. Permite insertar de todos modos en los ajustes del complemento o copia el borrador manualmente.',
     multiline: 'Si no se detecta el campo de texto, solo se puede insertar una línea. Hay que quitar antes los saltos de línea.',
-    posted: 'Este texto ya se entregó a la app, pero no se pudo confirmar la inserción. Conviene revisar antes el campo original. Escribir o dictar lo reemplaza; Enter lo inserta de nuevo.',
   },
   fr: {
     manual: 'Impossible d’insérer le brouillon en une seule fois. Copiez-le manuellement.',
@@ -125,7 +119,6 @@ const labels: Record<Language, Labels> = {
     unconfirmed: 'Champ non confirmé', compatibleReady: 'Entrée pour insérer · Une seule ligne',
     hidden: 'Le champ de texte de cette app n’est pas détecté. Autorisez l’insertion malgré tout dans les réglages du plugin ou copiez le brouillon manuellement.',
     multiline: 'Si le champ de texte n’est pas détecté, une seule ligne peut être insérée. Supprimez d’abord les retours à la ligne.',
-    posted: 'Ce texte a déjà été transmis à l’app, mais son insertion n’a pas pu être confirmée. Vérifiez d’abord le champ d’origine. Saisir ou dicter le remplace ; Entrée l’insère de nouveau.',
   },
   pt: {
     manual: 'Não foi possível inserir tudo de uma vez. Copie o rascunho manualmente.',
@@ -141,7 +134,6 @@ const labels: Record<Language, Labels> = {
     unconfirmed: 'Campo não confirmado', compatibleReady: 'Enter para inserir · Só uma linha',
     hidden: 'O campo de texto deste app não foi detectado. Permita inserir mesmo assim nos ajustes do plug-in ou copie o rascunho manualmente.',
     multiline: 'Sem detectar o campo de texto, só é possível inserir uma linha. Remova antes as quebras de linha.',
-    posted: 'Este texto já foi entregue ao app, mas não foi possível confirmar a inserção. Verifique antes o campo original. Digitar ou ditar o substitui; Enter o insere de novo.',
   },
   ru: {
     manual: 'Не удаётся вставить весь черновик за один раз. Скопируйте его вручную.',
@@ -157,7 +149,6 @@ const labels: Record<Language, Labels> = {
     unconfirmed: 'Поле не подтверждено', compatibleReady: 'Enter для вставки · Только одна строка',
     hidden: 'Поле ввода этого приложения не распознано. Разрешите вставку в таких случаях в настройках плагина или скопируйте черновик вручную.',
     multiline: 'Если поле ввода не распознано, вставить можно только одну строку. Сначала уберите переносы строк.',
-    posted: 'Этот текст уже передан приложению, но подтвердить вставку не удалось. Сначала проверьте исходное поле. Ввод или диктовка заменит его, Enter вставит ещё раз.',
   },
 }
 

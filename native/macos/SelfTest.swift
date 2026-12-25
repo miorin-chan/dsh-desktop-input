@@ -629,8 +629,8 @@ import WebKit
             guard input.active else { fail("Escape clearing restored draft closed panel") }
             try await act("esc()")
             guard !input.active else { fail("Final Escape on empty draft did not close panel") }
-            // Hidden controls: explained until insertion is allowed, blocks line breaks, keeps the posted draft for review,
-            // and never repeats it through the toggle key.
+            // Hidden controls: explained until insertion is allowed, blocks line breaks, then clears the posted draft
+            // without a notice while Command+Z still restores it.
             func configure(_ enabled: Bool) { input.pipe.receive(Data("{\"event\":\"compatInsert\",\"value\":\(enabled)}".utf8)) }
             delivered.removeAll()
             hidden = true
@@ -655,30 +655,28 @@ import WebKit
             try await snapshot("unconfirmed")
             input.trigger(.toggle)
             try await expectDelivered(["在吗"])
-            try await expect("area.value === '在吗' && !area.readOnly && q('[data-notice=posted]')")
+            try await expect("area.value === '' && !area.readOnly && !q('.note')")
             guard !input.active else { fail("Window-only insertion kept the panel open") }
             input.trigger(.toggle)
-            try await expect("!q('[data-action=insert]').disabled && area.selectionStart === 0 && area.selectionEnd === 2")
-            try await expect("innerHeight === q('main').offsetHeight && innerHeight > 50")
+            try await expect("area.value === '' && !q('.note') && q('main').className === 'compact' && innerHeight === 50")
             try await snapshot("unconfirmed-posted")
-            input.trigger(.toggle)
-            try await Task.sleep(for: .milliseconds(80))
-            guard !input.active, delivered == ["在吗"] else { fail("Toggle repeated a posted draft: \(delivered)") }
+            try await editShortcut("z")
+            try await expect("area.value === '在吗' && !q('.note') && !q('[data-action=insert]').disabled")
+            try await act("enter({})")
+            try await expectDelivered(["在吗", "在吗"])
+            try await expect("area.value === '' && !area.readOnly")
+            delivered.removeAll()
             input.trigger(.dictation)
             try await expect("q('.wave')")
             input.trigger(.dictation)
             try await expect("q('[data-voice-activity=transcribing]')")
             try await recognize()
-            try await expect("area.value === '打开 D S H 的 A P I。' && !q('[data-notice]')")
+            try await expect("area.value === '打开 D S H 的 A P I。' && !q('.note')")
             input.trigger(.toggle)
-            try await expectDelivered(["在吗", "打开 D S H 的 A P I。"])
-            try await expect("q('[data-notice=posted]') && !area.readOnly")
-            input.trigger(.toggle)
-            try await expect("!q('[data-action=insert]').disabled")
-            try await act("enter({})")
-            try await expectDelivered(["在吗", "打开 D S H 的 A P I。", "打开 D S H 的 A P I。"])
-            try await expect("!area.readOnly")
-            // Turning the setting off withdraws an open target. Other apps then clear the draft as before.
+            try await expectDelivered(["打开 D S H 的 A P I。"])
+            try await expect("area.value === '' && !area.readOnly && !q('.note')")
+            // Turning the setting off withdraws an open target. Other apps then insert as before.
+            try await act("set('撤回')")
             input.trigger(.toggle)
             try await expect("!q('[data-action=insert]').disabled")
             configure(false)

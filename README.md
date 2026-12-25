@@ -56,8 +56,8 @@ on the plugin detail page.
 The plugin can confirm only that the window is unchanged, not the cursor position,
 the open chat or the result, so check the text field afterwards.
 If the cursor is not in a text field, the app may treat the text as shortcuts.
-The draft stays selected for the next time you open the editor, ready to be replaced by typing or dictating.
-If nothing arrived, click into the text field, reopen the editor and press Enter to try again.
+The editor is empty the next time you open it. If nothing arrived, click into the text field,
+reopen the editor, press Command+Z to restore the draft and press Enter to try again.
 Drafts with line breaks are not inserted.
 
 ## Dictation and refinement
