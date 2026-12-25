@@ -652,8 +652,8 @@ import WebKit
             input.trigger(.toggle)
             try await expectDelivered(["普通应用"])
             try await expect("area.value === ''")
-            guard !Destination.allowed("com.apple.Terminal"),
-                  !Destination.allowed("com.microsoft.rdc.macos"), Destination.allowed("com.apple.TextEdit") else { fail("Target safety") }
+            guard !["com.apple.Terminal", "com.github.wez.wezterm", "dev.herdr.app", "com.microsoft.rdc.macos"].contains(where: Destination.allowed),
+                  ["com.apple.TextEdit", "com.tencent.xinWeChat"].allSatisfy(Destination.allowed) else { fail("Target safety") }
             print("PASS")
             exit(0)
         } catch { fail("Editor self-test: \(error)") }

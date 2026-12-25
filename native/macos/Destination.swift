@@ -51,7 +51,7 @@ enum DeliveryProblem: String, Error {
     static func allowed(_ identifier: String?) -> Bool {
         guard let id = identifier?.lowercased(), !id.isEmpty else { return false }
         let blocked = ["com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
-                       "org.alacritty", "org.wezfurlong.wezterm", "dev.warp.warp", "co.zeit.hyper", "com.termius",
+                       "org.alacritty", "com.github.wez.wezterm", "dev.warp.warp", "co.zeit.hyper", "com.termius", "dev.herdr",
                        "com.apple.screensharing", "com.microsoft.rdc", "com.teamviewer", "com.anydesk", "com.realvnc",
                        "com.apple.loginwindow", "com.apple.securityagent", "com.apple.passwords", "com.1password"]
         return !blocked.contains { id.hasPrefix($0) }
