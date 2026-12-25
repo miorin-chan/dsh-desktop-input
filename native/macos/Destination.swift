@@ -314,18 +314,30 @@ private struct TextSelection: Equatable {
         events.down.postToPid(app.processIdentifier)
         events.up.postToPid(app.processIdentifier)
 
-        // Chromium and WebKit update their accessibility trees asynchronously.
-        // Only read the inserted span, including when an empty editor's placeholder newline disappears.
+        // Chromium and WebKit update their accessibility trees asynchronously
+        // (WebCore debounces SelectedTextRange by 100 ms, and live Markdown
+        // editors like Typora can replace the edited block DOM node in place).
         var span = CFRange(location: range.location, length: text.utf16.count)
         guard let parameter = AXValueCreate(.cfRange, &span) else { throw DeliveryProblem.uncertain }
-        let deadline = ContinuousClock.now + .milliseconds(800)
+        let deadline = ContinuousClock.now + .milliseconds(1000)
         repeat {
             try await Task.sleep(for: .milliseconds(25))
-            guard NSWorkspace.shared.frontmostApplication == app, hasFocus(in: client) else { break }
-            guard let caret = field.selection, caret.length == 0, caret.location - range.location == span.length else { continue }
-            var result: CFTypeRef?
-            if AXUIElementCopyParameterizedAttributeValue(field, kAXStringForRangeParameterizedAttribute as CFString,
-                parameter, &result) == .success, result as? String == text { return }
+            guard NSWorkspace.shared.frontmostApplication == app else { break }
+            var targets: [AXUIElement] = hasFocus(in: client) ? [field] : []
+            if web, let active = client.element(kAXFocusedUIElementAttribute),
+               active.read(kAXFocusedAttribute) as? Bool == true,
+               !targets.contains(where: { CFEqual($0, active) }),
+               active.belongs(to: window, owner: active.element(kAXWindowAttribute)),
+               (try? active.inspectWeb()) == true {
+                targets.append(active)
+            }
+            for target in targets {
+                guard let caret = target.selection, caret.length == 0,
+                      caret.location - range.location == span.length else { continue }
+                var result: CFTypeRef?
+                if AXUIElementCopyParameterizedAttributeValue(target, kAXStringForRangeParameterizedAttribute as CFString,
+                    parameter, &result) == .success, result as? String == text { return }
+            }
         } while ContinuousClock.now < deadline
         throw DeliveryProblem.uncertain
     }
