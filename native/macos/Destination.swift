@@ -83,14 +83,17 @@ private extension AXUIElement {
         }
         return web
     }
-    func belongs(to window: AXUIElement, owner: AXUIElement?) -> Bool {
-        var node = owner ?? element(kAXParentAttribute)
-        for _ in 0..<6 {
+    func hasAncestor(_ target: AXUIElement, from start: AXUIElement? = nil) -> Bool {
+        var node = start ?? element(kAXParentAttribute)
+        for _ in 0..<24 {
             guard let current = node else { return false }
-            if CFEqual(current, window) { return true }
+            if CFEqual(current, target) { return true }
             node = current.element(kAXParentAttribute)
         }
         return false
+    }
+    func belongs(to window: AXUIElement, owner: AXUIElement?) -> Bool {
+        hasAncestor(window, from: owner ?? element(kAXParentAttribute)) || (owner != nil && hasAncestor(window))
     }
     var selection: NSRange? {
         guard let raw = read(kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
@@ -165,6 +168,7 @@ struct TextEvents {
 
 private struct TextSelection: Equatable {
     let method: InputMethod
+    let web: Bool
     let field: AXUIElement
     let window: AXUIElement
     let owner: AXUIElement?
@@ -172,23 +176,63 @@ private struct TextSelection: Equatable {
     let title: Int?
     let range: NSRange
     let count: Int?
+    let line: Int?
 
     @MainActor static func capture(_ app: NSRunningApplication, engine: EditorEngine) throws -> Self {
         do { return try Self(app, engine: engine) }
         catch DeliveryProblem.unsupported where engine != .dsh {
             // Chromium, WebKit and Qt can defer publishing the focused editor
-            // until an accessibility client queries the tree. Do this before taking focus.
+            // until an accessibility client queries the tree. Qt 5 activates
+            // QCocoaAccessibility only when QNSView handles accessibilityAttributeValue:.
             let client = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(client, 0.15)
             _ = AXUIElementSetAttributeValue(client, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-            let deadline = ContinuousClock.now + .milliseconds(engine == .electron ? 240 : 150)
+            let window = client.element(kAXFocusedWindowAttribute)
+                ?? (client.read(kAXWindowsAttribute) as? [AXUIElement])?.first
+            var children: [AXUIElement] = []
+            if let window {
+                AXUIElementSetMessagingTimeout(window, 0.15)
+                children = window.read(kAXChildrenAttribute) as? [AXUIElement] ?? []
+            }
+            var probedChildren = false
+            let deadline = ContinuousClock.now + .milliseconds(engine == .electron ? 240 : 180)
             repeat {
                 Thread.sleep(forTimeInterval: 0.03)
                 guard NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
-                do { return try Self(app, engine: engine) } catch DeliveryProblem.unsupported { continue }
+                do { return try Self(app, engine: engine) }
+                catch DeliveryProblem.unsupported {
+                    if !probedChildren {
+                        probedChildren = true
+                        for child in children.prefix(4) {
+                            AXUIElementSetMessagingTimeout(child, 0.15)
+                            _ = child.read(kAXChildrenAttribute)
+                        }
+                    }
+                    continue
+                }
             } while ContinuousClock.now < deadline
             throw DeliveryProblem.unsupported
         }
+    }
+
+    private func matchesFocus(of current: Self) -> Bool {
+        if current == self { return true }
+        // Block-editable web views (such as Typora on WKWebView) can refocus an
+        // outer textbox container when the window regains key status while keeping
+        // the original editable block's selection intact.
+        guard web, current.web, current.method == method, CFEqual(current.window, window),
+              current.document == document, current.title == title,
+              field.hasAncestor(current.field) else { return false }
+        return field.selection == range
+            && (field.read(kAXNumberOfCharactersAttribute) as? Int) == count
+            && (field.read(kAXInsertionPointLineNumberAttribute) as? Int) == line
+    }
+
+    private func hasFocus(in client: AXUIElement) -> Bool {
+        if field.read(kAXFocusedAttribute) as? Bool == true { return true }
+        guard web, let active = client.element(kAXFocusedUIElementAttribute),
+              active.read(kAXFocusedAttribute) as? Bool == true else { return false }
+        return CFEqual(active, field) || field.hasAncestor(active) || active.hasAncestor(field)
     }
 
     @MainActor func awaitFocus(in app: NSRunningApplication, engine: EditorEngine) async throws {
@@ -199,7 +243,7 @@ private struct TextSelection: Equatable {
             do {
                 let current = try Self(app, engine: engine)
                 if current.field.read(kAXFocusedAttribute) as? Bool == true {
-                    guard current == self else { throw DeliveryProblem.changed }
+                    guard matchesFocus(of: current) else { throw DeliveryProblem.changed }
                     return
                 }
             } catch DeliveryProblem.unsupported {}
@@ -249,6 +293,7 @@ private struct TextSelection: Equatable {
                                          value: field.settable(kAXValueAttribute),
                                          editable: editable, readOnly: field.read("AXReadOnly") as? Bool)
         }
+        self.web = web
         self.field = field
         self.window = window
         self.owner = owner
@@ -256,24 +301,27 @@ private struct TextSelection: Equatable {
         self.title = (window.read(kAXTitleAttribute) as? String)?.hashValue
         self.range = range
         self.count = field.read(kAXNumberOfCharactersAttribute) as? Int
+        self.line = field.read(kAXInsertionPointLineNumberAttribute) as? Int
     }
 
     @MainActor func input(_ text: String, into app: NSRunningApplication) async throws {
         let events = try TextEvents(text)
         guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
-        guard field.read(kAXFocusedAttribute) as? Bool == true, field.selection == range,
+        let client = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(client, 0.35)
+        guard hasFocus(in: client), field.selection == range,
               NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
         events.down.postToPid(app.processIdentifier)
         events.up.postToPid(app.processIdentifier)
 
-        // Chromium updates its accessibility tree asynchronously. Only read the
-        // inserted span, including when an empty editor's placeholder newline disappears.
+        // Chromium and WebKit update their accessibility trees asynchronously.
+        // Only read the inserted span, including when an empty editor's placeholder newline disappears.
         var span = CFRange(location: range.location, length: text.utf16.count)
         guard let parameter = AXValueCreate(.cfRange, &span) else { throw DeliveryProblem.uncertain }
         let deadline = ContinuousClock.now + .milliseconds(800)
         repeat {
             try await Task.sleep(for: .milliseconds(25))
-            guard NSWorkspace.shared.frontmostApplication == app, field.read(kAXFocusedAttribute) as? Bool == true else { break }
+            guard NSWorkspace.shared.frontmostApplication == app, hasFocus(in: client) else { break }
             guard let caret = field.selection, caret.length == 0, caret.location - range.location == span.length else { continue }
             var result: CFTypeRef?
             if AXUIElementCopyParameterizedAttributeValue(field, kAXStringForRangeParameterizedAttribute as CFString,
