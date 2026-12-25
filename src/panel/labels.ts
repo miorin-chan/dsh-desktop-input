@@ -4,6 +4,7 @@ export interface Labels {
   permission: string
   settings: string
   unsupported: string
+  hidden: string
   protected: string
   changed: string
   uncertain: string
@@ -41,8 +42,9 @@ const labels: Record<Language, Labels> = {
     merge: 'Join acronyms', insert: 'Insert text', ready: 'Enter to insert · Shift+Enter for a new line',
     skipped: 'Glossary unavailable. Acronym merging was skipped.', unchanged: 'No acronyms to join.',
     compatible: 'Compatibility', compatibleReady: 'Enter to insert · Single line only',
-    multiline: 'WeChat compatibility mode inserts a single line only. Remove the line breaks first.',
-    posted: 'This text was already passed to WeChat, but insertion could not be verified. Check the chat first. Typing or dictating replaces it; Enter inserts it again.',
+    hidden: 'This app hides its text fields. Turn on compatibility mode in the plugin settings, or copy the draft manually.',
+    multiline: 'Compatibility mode inserts a single line only. Remove the line breaks first.',
+    posted: 'This text was already passed to the app, but insertion could not be verified. Check the original field first. Typing or dictating replaces it; Enter inserts it again.',
   },
   zh: {
     manual: '这段文字无法一次上屏，请手动复制。',
@@ -57,8 +59,9 @@ const labels: Record<Language, Labels> = {
     skipped: '无法读取术语设置，已跳过缩写合并。',
     unchanged: '没有可合并的缩写',
     compatible: '兼容上屏', compatibleReady: 'Enter 上屏 · 仅支持单行',
-    multiline: '微信兼容上屏只支持单行，去掉换行后再上屏。',
-    posted: '这段文字已交给微信，但无法确认是否写入，先到聊天框核对。直接输入或听写会替换它，按 Enter 会再次上屏。',
+    hidden: '此应用未公开输入框。可在插件设置中开启兼容上屏，或手动复制草稿。',
+    multiline: '兼容上屏只支持单行，去掉换行后再上屏。',
+    posted: '这段文字已交给应用，但无法确认是否写入，先到原输入框核对。直接输入或听写会替换它，按 Enter 会再次上屏。',
   },
   ja: {
     manual: '一度に挿入できません。手動でコピーしてください。',
@@ -72,8 +75,9 @@ const labels: Record<Language, Labels> = {
     merge: '略語をまとめる', insert: '挿入', ready: 'Enter で挿入 · Shift+Enter で改行',
     skipped: '用語集を取得できないため、略語の結合をスキップしました。', unchanged: 'まとめられる略語はありません。',
     compatible: '互換モード', compatibleReady: 'Enter で挿入 · 1 行のみ',
-    multiline: 'WeChat 互換モードで挿入できるのは 1 行だけです。改行を削除してから挿入してください。',
-    posted: 'このテキストは WeChat に渡しましたが、挿入されたか確認できません。先にチャット欄を確認してください。入力または音声入力で置き換わり、Enter でもう一度挿入します。',
+    hidden: 'このアプリは入力欄を公開していません。プラグイン設定で互換モードをオンにするか、下書きを手動でコピーしてください。',
+    multiline: '互換モードで挿入できるのは 1 行だけです。改行を削除してから挿入してください。',
+    posted: 'このテキストはアプリに渡しましたが、挿入されたか確認できません。先に元の入力欄を確認してください。入力または音声入力で置き換わり、Enter でもう一度挿入します。',
   },
   de: {
     manual: 'Der Entwurf lässt sich nicht auf einmal einfügen. Bitte manuell kopieren.',
@@ -87,8 +91,9 @@ const labels: Record<Language, Labels> = {
     merge: 'Kürzel verbinden', insert: 'Text einfügen', ready: 'Enter zum Einfügen · Shift+Enter für eine neue Zeile',
     skipped: 'Glossar nicht verfügbar. Kürzel wurden übersprungen.', unchanged: 'Keine passenden Kürzel.',
     compatible: 'Kompatibel', compatibleReady: 'Enter zum Einfügen · Nur eine Zeile',
-    multiline: 'Der WeChat-Kompatibilitätsmodus fügt nur eine Zeile ein. Entfernen Sie zuerst die Zeilenumbrüche.',
-    posted: 'Dieser Text wurde bereits an WeChat übergeben, das Einfügen ließ sich aber nicht bestätigen. Prüfen Sie zuerst den Chat. Tippen oder Diktieren ersetzt ihn, Enter fügt ihn erneut ein.',
+    hidden: 'Diese App gibt ihre Textfelder nicht frei. Aktivieren Sie den Kompatibilitätsmodus in den Plugin-Einstellungen oder kopieren Sie den Entwurf manuell.',
+    multiline: 'Der Kompatibilitätsmodus fügt nur eine Zeile ein. Entfernen Sie zuerst die Zeilenumbrüche.',
+    posted: 'Dieser Text wurde bereits an die App übergeben, das Einfügen ließ sich aber nicht bestätigen. Prüfen Sie zuerst das ursprüngliche Feld. Tippen oder Diktieren ersetzt ihn, Enter fügt ihn erneut ein.',
   },
   es: {
     manual: 'No se puede insertar todo el borrador de una vez. Cópialo manualmente.',
@@ -102,8 +107,9 @@ const labels: Record<Language, Labels> = {
     merge: 'Unir siglas', insert: 'Insertar texto', ready: 'Enter para insertar · Shift+Enter para un salto de línea',
     skipped: 'Glosario no disponible. Se omitió la unión de siglas.', unchanged: 'No hay siglas que unir.',
     compatible: 'Compatible', compatibleReady: 'Enter para insertar · Solo una línea',
-    multiline: 'El modo compatible con WeChat solo inserta una línea. Hay que quitar antes los saltos de línea.',
-    posted: 'Este texto ya se entregó a WeChat, pero no se pudo confirmar la inserción. Conviene revisar antes el chat. Escribir o dictar lo reemplaza; Enter lo inserta de nuevo.',
+    hidden: 'Esta app no expone sus campos de texto. Activa el modo compatible en los ajustes del complemento o copia el borrador manualmente.',
+    multiline: 'El modo compatible solo inserta una línea. Hay que quitar antes los saltos de línea.',
+    posted: 'Este texto ya se entregó a la app, pero no se pudo confirmar la inserción. Conviene revisar antes el campo original. Escribir o dictar lo reemplaza; Enter lo inserta de nuevo.',
   },
   fr: {
     manual: 'Impossible d’insérer le brouillon en une seule fois. Copiez-le manuellement.',
@@ -117,8 +123,9 @@ const labels: Record<Language, Labels> = {
     merge: 'Regrouper les sigles', insert: 'Insérer le texte', ready: 'Entrée pour insérer · Maj+Entrée pour aller à la ligne',
     skipped: 'Glossaire indisponible. Les sigles n’ont pas été regroupés.', unchanged: 'Aucun sigle à regrouper.',
     compatible: 'Compatible', compatibleReady: 'Entrée pour insérer · Une seule ligne',
-    multiline: 'Le mode compatible WeChat n’insère qu’une seule ligne. Supprimez d’abord les retours à la ligne.',
-    posted: 'Ce texte a déjà été transmis à WeChat, mais son insertion n’a pas pu être confirmée. Vérifiez d’abord la discussion. Saisir ou dicter le remplace ; Entrée l’insère de nouveau.',
+    hidden: 'Cette app n’expose pas ses champs de texte. Activez le mode compatible dans les réglages du plugin ou copiez le brouillon manuellement.',
+    multiline: 'Le mode compatible n’insère qu’une seule ligne. Supprimez d’abord les retours à la ligne.',
+    posted: 'Ce texte a déjà été transmis à l’app, mais son insertion n’a pas pu être confirmée. Vérifiez d’abord le champ d’origine. Saisir ou dicter le remplace ; Entrée l’insère de nouveau.',
   },
   pt: {
     manual: 'Não foi possível inserir tudo de uma vez. Copie o rascunho manualmente.',
@@ -132,8 +139,9 @@ const labels: Record<Language, Labels> = {
     merge: 'Unir siglas', insert: 'Inserir texto', ready: 'Enter para inserir · Shift+Enter para uma nova linha',
     skipped: 'Glossário indisponível. A junção de siglas foi ignorada.', unchanged: 'Não há siglas para unir.',
     compatible: 'Compatível', compatibleReady: 'Enter para inserir · Só uma linha',
-    multiline: 'O modo compatível com o WeChat insere só uma linha. Remova antes as quebras de linha.',
-    posted: 'Este texto já foi entregue ao WeChat, mas não foi possível confirmar a inserção. Verifique antes a conversa. Digitar ou ditar o substitui; Enter o insere de novo.',
+    hidden: 'Este app não expõe seus campos de texto. Ative o modo compatível nos ajustes do plug-in ou copie o rascunho manualmente.',
+    multiline: 'O modo compatível insere só uma linha. Remova antes as quebras de linha.',
+    posted: 'Este texto já foi entregue ao app, mas não foi possível confirmar a inserção. Verifique antes o campo original. Digitar ou ditar o substitui; Enter o insere de novo.',
   },
   ru: {
     manual: 'Не удаётся вставить весь черновик за один раз. Скопируйте его вручную.',
@@ -147,8 +155,9 @@ const labels: Record<Language, Labels> = {
     merge: 'Объединить буквы', insert: 'Вставить текст', ready: 'Enter для вставки · Shift+Enter для переноса строки',
     skipped: 'Словарь недоступен. Объединение аббревиатур пропущено.', unchanged: 'Нет подходящих аббревиатур.',
     compatible: 'Совместимость', compatibleReady: 'Enter для вставки · Только одна строка',
-    multiline: 'В режиме совместимости с WeChat вставляется только одна строка. Сначала уберите переносы строк.',
-    posted: 'Этот текст уже передан в WeChat, но подтвердить вставку не удалось. Сначала проверьте чат. Ввод или диктовка заменит его, Enter вставит ещё раз.',
+    hidden: 'Это приложение не открывает свои поля ввода. Включите режим совместимости в настройках плагина или скопируйте черновик вручную.',
+    multiline: 'В режиме совместимости вставляется только одна строка. Сначала уберите переносы строк.',
+    posted: 'Этот текст уже передан приложению, но подтвердить вставку не удалось. Сначала проверьте исходное поле. Ввод или диктовка заменит его, Enter вставит ещё раз.',
   },
 }
 

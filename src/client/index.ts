@@ -16,7 +16,7 @@ export function apply(ctx: Context): void {
       writeShortcuts: shortcuts => preferences.set('shortcuts', shortcuts),
       writeDictationShortcuts: shortcuts => preferences.set('dictationShortcuts', shortcuts),
       writeAutoDictate: autoDictate => preferences.set('autoDictate', autoDictate),
-      writeWechatCompat: wechatCompat => preferences.set('wechatCompat', wechatCompat),
+      writeCompatInsert: compatInsert => preferences.set('compatInsert', compatInsert),
       setRecording: active => {
         void (ctx.get('shortcuts') as { recording?(active: boolean): Promise<void> } | undefined)?.recording?.(active)?.catch(() => {})
       },

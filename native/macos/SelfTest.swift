@@ -10,12 +10,12 @@ import WebKit
     private var captureError: DeliveryProblem?
     private var insertionError: DeliveryProblem?
     private var route = Destination.Route.inPlace
-    private var wechat = false
+    private var hidden = false
     private var catalogReady = true
-    func capture(wechatCompat: Bool) throws -> Destination {
+    func capture(compat: Bool) throws -> Destination {
         if let captureError { throw captureError }
-        if wechat && !wechatCompat { throw DeliveryProblem.unsupported }
-        return Destination(name: wechat ? "WeChat" : "TextEdit", pid: 0, route: wechat ? .window : route) { [self] text in
+        if hidden && !compat { throw DeliveryProblem.hidden }
+        return Destination(name: hidden ? "Canvas" : "TextEdit", pid: 0, route: hidden ? .window : route) { [self] text in
             if let insertionError { throw insertionError }
             delivered.append(text)
         }
@@ -176,19 +176,56 @@ import WebKit
             do { _ = try TextEvents(invalid); fail("Unsafe text event accepted") } catch DeliveryProblem.manual {}
         }
     }
-    private func checkWeChatTarget() throws {
+    // AppKit answers accessibility queries about its own windows without permission,
+    // so the check runs on real window trees instead of a model of them.
+    private func checkWindowTarget() throws {
         _ = try TextEvents(singleLine: "中文📝 one line")
         for invalid in ["第一行\n第二行", "行尾\n", "a\tb", "a\u{85}b", "a\u{2028}b", "a\u{2029}b"] {
-            do { _ = try TextEvents(singleLine: invalid); fail("Line break accepted for WeChat") } catch DeliveryProblem.manual {}
+            do { _ = try TextEvents(singleLine: invalid); fail("Line break accepted for a window-only target") } catch DeliveryProblem.manual {}
         }
-        guard WindowTarget.supports("com.tencent.xinWeChat", wechatCompat: true) else { fail("WeChat mode unavailable") }
-        for (identifier, enabled) in [("com.tencent.xinWeChat", false), ("com.tdesktop.Telegram", true),
-                                      ("com.tencent.xinWeChat.helper", true), (nil, true)] as [(String?, Bool)] {
-            guard !WindowTarget.supports(identifier, wechatCompat: enabled) else { fail("Window-only target accepted for \(identifier ?? "nil")") }
+        func group(_ content: NSView? = nil) -> NSView {
+            let view = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+            view.setAccessibilityElement(true)
+            view.setAccessibilityRole(.group)
+            if let content {
+                view.addSubview(content)
+                view.setAccessibilityChildren([content])
+            }
+            return view
         }
-        guard [nil, kAXWindowRole].allSatisfy(WindowTarget.hidesControls),
-              ![kAXTextAreaRole, kAXListRole].contains(where: WindowTarget.hidesControls)
-        else { fail("Readable WeChat controls bypassed the regular checks") }
+        let titled: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let button = { NSButton(title: "Send", target: nil, action: nil) }
+        for (name, style, content, hides) in [
+            ("canvas", titled, NSView(), true),
+            ("borderless canvas", [.borderless], NSView(), true),
+            ("empty group", titled, group(), true),
+            ("text field", titled, NSTextField(string: ""), false),
+            ("button", titled, button(), false),
+            ("label", titled, NSTextField(labelWithString: "Chat"), false),
+            ("nested button", titled, group(group(button())), false),
+        ] as [(String, NSWindow.StyleMask, NSView, Bool)] {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: style, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.alphaValue = 0
+            window.title = "Self-test \(name)"
+            let root = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+            root.addSubview(content)
+            window.contentView = root
+            window.orderFrontRegardless()
+            defer { window.close() }
+            var raw: CFTypeRef?
+            AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &raw)
+            guard let element = (raw as? [AXUIElement])?.first(where: {
+                var title: CFTypeRef?
+                return AXUIElementCopyAttributeValue($0, kAXTitleAttribute as CFString, &title) == .success && title as? String == window.title
+            }) else { fail("No accessibility window for \(name)") }
+            guard WindowTarget.hidesControls(element) == hides else { fail("Unexpected window-only decision for \(name)") }
+        }
+        // An unanswered query is not evidence of hidden controls.
+        guard !WindowTarget.hidesControls(AXUIElementCreateApplication(-1)) else { fail("Unreachable window accepted") }
+        guard WindowTarget.mayHostTerminal(category: "public.app-category.developer-tools"),
+              !WindowTarget.mayHostTerminal(category: "public.app-category.social-networking"),
+              !WindowTarget.mayHostTerminal(category: nil) else { fail("Window-only category") }
     }
     private func checkShortcuts() throws {
         for raw in ["Dictation", "Control+Option+Space", "Option+Space", "F5", "F13", "Shift+Command+Return", "Control+Slash"] {
@@ -221,7 +258,7 @@ import WebKit
         do {
             try checkMeter()
             try checkDSHInput()
-            try checkWeChatTarget()
+            try checkWindowTarget()
             try checkShortcuts()
             input.open()
             try await act("""
@@ -592,35 +629,36 @@ import WebKit
             guard input.active else { fail("Escape clearing restored draft closed panel") }
             try await act("esc()")
             guard !input.active else { fail("Final Escape on empty draft did not close panel") }
-            // WeChat mode: refused until enabled, blocks line breaks, keeps the posted draft for review,
+            // Compatibility mode: explained until enabled, blocks line breaks, keeps the posted draft for review,
             // and never repeats it through the toggle key.
-            func configure(_ enabled: Bool) { input.pipe.receive(Data("{\"event\":\"wechatCompat\",\"value\":\(enabled)}".utf8)) }
+            func configure(_ enabled: Bool) { input.pipe.receive(Data("{\"event\":\"compatInsert\",\"value\":\(enabled)}".utf8)) }
             delivered.removeAll()
-            wechat = true
+            hidden = true
             try await act("set('')")
             input.trigger(.toggle)
-            try await expect("q('[data-problem=unsupported]')")
+            try await expect("q('[data-problem=hidden]')")
+            try await snapshot("hidden")
             input.hide()
             configure(true)
             input.trigger(.toggle)
-            try await expect("!q('[data-problem]') && q('.destination').textContent === 'WeChat · 兼容上屏'")
+            try await expect("!q('[data-problem]') && q('.destination').textContent === 'Canvas · 兼容上屏'")
             try await act("set('第一行\\n第二行')")
             try await expect("q('[data-notice=multiline]') && q('[data-action=insert]').disabled")
             let beepMultiline = input.beeps
             input.trigger(.toggle)
             try await Task.sleep(for: .milliseconds(80))
-            guard input.beeps == beepMultiline + 1, input.active, delivered.isEmpty else { fail("Multiline draft left the WeChat panel") }
+            guard input.beeps == beepMultiline + 1, input.active, delivered.isEmpty else { fail("Multiline draft left the panel") }
             try await act("set('在吗')")
             try await expect("!q('[data-notice]') && !q('[data-action=insert]').disabled")
-            try await snapshot("wechat")
+            try await snapshot("compatible")
             input.trigger(.toggle)
             try await expectDelivered(["在吗"])
             try await expect("area.value === '在吗' && !area.readOnly && q('[data-notice=posted]')")
-            guard !input.active else { fail("WeChat insertion kept the panel open") }
+            guard !input.active else { fail("Window-only insertion kept the panel open") }
             input.trigger(.toggle)
             try await expect("!q('[data-action=insert]').disabled && area.selectionStart === 0 && area.selectionEnd === 2")
             try await expect("innerHeight === q('main').offsetHeight && innerHeight > 50")
-            try await snapshot("wechat-posted")
+            try await snapshot("compatible-posted")
             input.trigger(.toggle)
             try await Task.sleep(for: .milliseconds(80))
             guard !input.active, delivered == ["在吗"] else { fail("Toggle repeated a posted draft: \(delivered)") }
@@ -642,9 +680,9 @@ import WebKit
             input.trigger(.toggle)
             try await expect("!q('[data-action=insert]').disabled")
             configure(false)
-            try await expect("q('[data-problem=unsupported]') && q('[data-action=insert]').disabled")
+            try await expect("q('[data-problem=hidden]') && q('[data-action=insert]').disabled")
             input.hide()
-            wechat = false
+            hidden = false
             try await act("set('普通应用')")
             input.trigger(.toggle)
             try await expect("!q('[data-action=insert]').disabled && q('.destination').textContent === 'TextEdit'")

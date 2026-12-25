@@ -58,7 +58,7 @@ function source(initial) {
 function activate(t, {
   form: initial = {
     status: 'ready', writable: true,
-    value: { shortcuts: [...DEFAULT_TOGGLE], dictationShortcuts: [...DEFAULT_DICTATION], autoDictate: false, wechatCompat: false },
+    value: { shortcuts: [...DEFAULT_TOGGLE], dictationShortcuts: [...DEFAULT_DICTATION], autoDictate: false, compatInsert: false },
   },
   set,
   recordingCalls,
@@ -174,15 +174,15 @@ test('summary view renders nothing and page view toggles optimistically via swit
   assert.equal(toggle.disabled, false)
 })
 
-test('WeChat compatibility mode is off by default and saves without touching other settings', async t => {
+test('compatibility mode is off by default and saves without touching other settings', async t => {
   const { writes, render } = activate(t)
   const page = await render('page', 'zh')
-  const [auto, wechat] = page.querySelectorAll('[role="switch"]')
-  assert.equal(wechat.getAttribute('aria-label'), '微信兼容上屏')
-  assert.equal(wechat.getAttribute('aria-checked'), 'false')
-  await React.act(async () => { wechat.click() })
-  assert.deepEqual(writes, [['wechatCompat', true]])
-  assert.equal(wechat.getAttribute('aria-checked'), 'true')
+  const [auto, compat] = page.querySelectorAll('[role="switch"]')
+  assert.equal(compat.getAttribute('aria-label'), '兼容上屏')
+  assert.equal(compat.getAttribute('aria-checked'), 'false')
+  await React.act(async () => { compat.click() })
+  assert.deepEqual(writes, [['compatInsert', true]])
+  assert.equal(compat.getAttribute('aria-checked'), 'true')
   assert.equal(auto.getAttribute('aria-checked'), 'false')
 })
 

@@ -21,8 +21,8 @@ export const LABELS = withKnobsLabels({
     shortcutNeedModifier: 'Include ⌃, ⌥, or ⌘, or press F1–F20.',
     autoDictate: 'Start voice input on open',
     autoDictateHint: 'Starts dictation automatically when opening an empty floating editor via a toggle shortcut or the menu bar icon. Dictation shortcuts always record directly. Existing drafts stay in editing mode, and typing stays ready if no speech service is available.',
-    wechatCompat: 'WeChat compatibility mode',
-    wechatCompatHint: 'WeChat hides its text fields from Accessibility. When on, the plugin confirms only the WeChat window, then types a single-line draft at the current cursor. Click into the chat box first. Messages are never sent for you. Insertion cannot be verified, so the draft is kept for you to check.',
+    compatInsert: 'Compatibility mode',
+    compatInsertHint: 'For apps that hide their controls from Accessibility, such as WeChat. When on, the plugin confirms only the window, then types a single-line draft at the app’s current cursor. Click into a text field first, or the app may treat the text as shortcuts. Messages are never sent for you. Insertion cannot be verified, so the draft is kept for you to check. Terminals and developer tools are excluded.',
   },
   zh: {
     heading: '输入浮窗',
@@ -42,8 +42,8 @@ export const LABELS = withKnobsLabels({
     shortcutNeedModifier: '需包含 ⌃、⌥ 或 ⌘ 修饰键，或直接按 F1–F20。',
     autoDictate: '打开时默认语音输入',
     autoDictateHint: '通过唤起快捷键或菜单栏图标打开空浮窗时自动开始听写。录音快捷键始终直接录音。已有未上屏草稿时保留编辑状态，无可用语音服务时保持文字输入。',
-    wechatCompat: '微信兼容上屏',
-    wechatCompatHint: '微信不向辅助功能公开输入框。开启后，插件只确认微信窗口，再把单行草稿输入到当前光标处，使用前先点进聊天框。不会代为发送消息。由于无法确认是否写入，上屏后会保留草稿供核对。',
+    compatInsert: '兼容上屏',
+    compatInsertHint: '用于不向辅助功能公开控件的应用，例如微信。开启后，插件只确认窗口，再把单行草稿输入到应用当前的光标处。使用前先点进输入框，否则应用可能把文字当作快捷键。不会代为发送消息。由于无法确认是否写入，上屏后会保留草稿供核对。终端和开发工具除外。',
   },
   ja: {
     heading: 'フローティング入力',
@@ -63,8 +63,8 @@ export const LABELS = withKnobsLabels({
     shortcutNeedModifier: '⌃、⌥、⌘ のいずれかを含めるか、F1–F20 を押してください。',
     autoDictate: '開いたときに音声入力を開始',
     autoDictateHint: '表示切替ショートカットやメニューバーから空のフローティング入力を開くと自動で音声入力を開始します。音声入力ショートカットは常に直接録音します。下書きが残っている場合は編集状態を保ち、利用可能な音声サービスがないときはテキスト入力のまま開きます。',
-    wechatCompat: 'WeChat 互換モード',
-    wechatCompatHint: 'WeChat は入力欄をアクセシビリティに公開しません。オンにすると WeChat のウインドウだけを確認し、1 行の下書きを現在のカーソル位置に入力します。先にチャット欄をクリックしてください。メッセージは送信しません。挿入結果を確認できないため、下書きは残ります。',
+    compatInsert: '互換モード',
+    compatInsertHint: 'WeChat のように、操作部品をアクセシビリティに公開しないアプリ用です。オンにするとウインドウだけを確認し、1 行の下書きをアプリの現在のカーソル位置に入力します。先に入力欄をクリックしてください。そうしないと、テキストがショートカットとして扱われることがあります。メッセージは送信しません。挿入結果を確認できないため、下書きは残ります。ターミナルと開発ツールは対象外です。',
   },
   de: {
     heading: 'Eingabefenster',
@@ -84,8 +84,8 @@ export const LABELS = withKnobsLabels({
     shortcutNeedModifier: 'Verwenden Sie ⌃, ⌥ oder ⌘, oder drücken Sie F1–F20.',
     autoDictate: 'Spracheingabe beim Öffnen starten',
     autoDictateHint: 'Startet das Diktat automatisch, wenn Sie ein leeres Eingabefenster per Umschaltkürzel oder Menüleisten-Symbol öffnen. Diktatkürzel nehmen immer direkt auf. Vorhandene Entwürfe bleiben im Bearbeitungsmodus; ohne verfügbaren Sprachdienst bleibt die Texteingabe aktiv.',
-    wechatCompat: 'WeChat-Kompatibilitätsmodus',
-    wechatCompatHint: 'WeChat gibt seine Textfelder nicht für die Bedienungshilfen frei. Wenn aktiviert, prüft das Plugin nur das WeChat-Fenster und gibt einen einzeiligen Entwurf an der aktuellen Cursorposition ein. Klicken Sie vorher in das Chatfeld. Nachrichten werden nie für Sie gesendet. Da sich das Einfügen nicht bestätigen lässt, bleibt der Entwurf zur Kontrolle erhalten.',
+    compatInsert: 'Kompatibilitätsmodus',
+    compatInsertHint: 'Für Apps wie WeChat, die ihre Bedienelemente nicht für die Bedienungshilfen freigeben. Wenn aktiviert, prüft das Plugin nur das Fenster und gibt einen einzeiligen Entwurf an der aktuellen Cursorposition der App ein. Klicken Sie vorher in ein Textfeld, sonst kann die App den Text als Tastenkürzel deuten. Nachrichten werden nie für Sie gesendet. Da sich das Einfügen nicht bestätigen lässt, bleibt der Entwurf zur Kontrolle erhalten. Terminals und Entwicklertools sind ausgenommen.',
   },
   es: {
     heading: 'Editor flotante',
@@ -105,8 +105,8 @@ export const LABELS = withKnobsLabels({
     shortcutNeedModifier: 'Incluya ⌃, ⌥ o ⌘, o pulse F1–F20.',
     autoDictate: 'Iniciar entrada de voz al abrir',
     autoDictateHint: 'Inicia el dictado automáticamente al abrir el editor flotante vacío con el atajo para abrir y cerrar o desde la barra de menús. Los atajos de dictado siempre graban directamente. Los borradores guardados permanecen en modo de edición y, si no hay un servicio de voz disponible, puede escribir de inmediato.',
-    wechatCompat: 'Modo compatible con WeChat',
-    wechatCompatHint: 'WeChat no expone sus campos de texto a Accesibilidad. Al activarlo, el complemento solo confirma la ventana de WeChat y escribe un borrador de una línea en la posición actual del cursor. Haga clic antes en el cuadro de chat. Nunca envía mensajes. Como no se puede confirmar la inserción, el borrador se conserva para que lo revise.',
+    compatInsert: 'Modo compatible',
+    compatInsertHint: 'Para apps que no exponen sus controles a Accesibilidad, como WeChat. Al activarlo, el complemento solo confirma la ventana y escribe un borrador de una línea en la posición actual del cursor de la app. Haga clic antes en un campo de texto; de lo contrario, la app puede interpretar el texto como atajos. Nunca envía mensajes. Como no se puede confirmar la inserción, el borrador se conserva para que lo revise. No se aplica a terminales ni a herramientas de desarrollo.',
   },
   fr: {
     heading: 'Éditeur flottant',
@@ -126,8 +126,8 @@ export const LABELS = withKnobsLabels({
     shortcutNeedModifier: 'Incluez ⌃, ⌥ ou ⌘, ou appuyez sur F1–F20.',
     autoDictate: 'Démarrer la saisie vocale à l’ouverture',
     autoDictateHint: 'Démarre automatiquement la dictée lorsque vous ouvrez un éditeur flottant vide via un raccourci d’affichage ou la barre des menus. Les raccourcis de dictée enregistrent toujours directement. Les brouillons en cours restent en mode édition et la saisie au clavier reste prête si aucun service vocal n’est disponible.',
-    wechatCompat: 'Mode compatible WeChat',
-    wechatCompatHint: 'WeChat n’expose pas ses champs de texte à Accessibilité. Une fois activé, le plugin vérifie seulement la fenêtre WeChat, puis saisit un brouillon d’une ligne à la position actuelle du curseur. Cliquez d’abord dans la zone de discussion. Aucun message n’est envoyé à votre place. L’insertion ne pouvant pas être confirmée, le brouillon est conservé pour vérification.',
+    compatInsert: 'Mode compatible',
+    compatInsertHint: 'Pour les apps qui n’exposent pas leurs contrôles à Accessibilité, comme WeChat. Une fois activé, le plugin vérifie seulement la fenêtre, puis saisit un brouillon d’une ligne à la position actuelle du curseur de l’app. Cliquez d’abord dans un champ de texte, sinon l’app peut interpréter le texte comme des raccourcis. Aucun message n’est envoyé à votre place. L’insertion ne pouvant pas être confirmée, le brouillon est conservé pour vérification. Les terminaux et les outils de développement sont exclus.',
   },
   pt: {
     heading: 'Editor flutuante',
@@ -147,8 +147,8 @@ export const LABELS = withKnobsLabels({
     shortcutNeedModifier: 'Inclua ⌃, ⌥ ou ⌘, ou pressione F1–F20.',
     autoDictate: 'Iniciar entrada de voz ao abrir',
     autoDictateHint: 'Inicia o ditado automaticamente ao abrir o editor flutuante vazio pelo atalho de alternância ou pela barra de menus. Os atalhos de ditado sempre gravam diretamente. Rascunhos existentes permanecem em modo de edição e a digitação continua pronta se nenhum serviço de voz estiver disponível.',
-    wechatCompat: 'Modo compatível com o WeChat',
-    wechatCompatHint: 'O WeChat não expõe seus campos de texto à Acessibilidade. Quando ativado, o plug-in confirma apenas a janela do WeChat e digita um rascunho de uma linha na posição atual do cursor. Clique antes na caixa de conversa. Nenhuma mensagem é enviada por você. Como não é possível confirmar a inserção, o rascunho é mantido para conferência.',
+    compatInsert: 'Modo compatível',
+    compatInsertHint: 'Para apps que não expõem seus controles à Acessibilidade, como o WeChat. Quando ativado, o plug-in confirma apenas a janela e digita um rascunho de uma linha na posição atual do cursor do app. Clique antes em um campo de texto; caso contrário, o app pode interpretar o texto como atalhos. Nenhuma mensagem é enviada por você. Como não é possível confirmar a inserção, o rascunho é mantido para conferência. Terminais e ferramentas de desenvolvimento ficam de fora.',
   },
   ru: {
     heading: 'Плавающий редактор',
@@ -168,8 +168,8 @@ export const LABELS = withKnobsLabels({
     shortcutNeedModifier: 'Добавьте ⌃, ⌥ или ⌘ либо нажмите F1–F20.',
     autoDictate: 'Начинать голосовой ввод при открытии',
     autoDictateHint: 'Автоматически начинает диктовку при открытии пустого плавающего редактора сочетанием переключения или значком в строке меню. Сочетания для диктовки всегда начинают запись сразу. Сохранённые черновики остаются в режиме правки, а без доступной службы распознавания сразу работает ввод текста.',
-    wechatCompat: 'Режим совместимости с WeChat',
-    wechatCompatHint: 'WeChat не открывает свои поля ввода для универсального доступа. Если включено, плагин проверяет только окно WeChat и вводит однострочный черновик в текущую позицию курсора. Сначала щёлкните поле чата. Сообщения не отправляются. Подтвердить вставку нельзя, поэтому черновик сохраняется для проверки.',
+    compatInsert: 'Режим совместимости',
+    compatInsertHint: 'Для приложений, которые не открывают свои элементы управления для универсального доступа, например WeChat. Если включено, плагин проверяет только окно и вводит однострочный черновик в текущую позицию курсора приложения. Сначала щёлкните текстовое поле, иначе приложение может принять текст за сочетания клавиш. Сообщения не отправляются. Подтвердить вставку нельзя, поэтому черновик сохраняется для проверки. Терминалы и инструменты разработки исключены.',
   },
 })
 

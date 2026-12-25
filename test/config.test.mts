@@ -5,11 +5,11 @@ import { Config } from '../index.js'
 import { DEFAULT_DICTATION_SHORTCUTS, DEFAULT_SHORTCUTS, MAX_SHORTCUTS } from '../src/shortcut.ts'
 
 test('switches, shortcuts, and dictationShortcuts use expected defaults and accept valid updates', () => {
-  for (const input of [undefined, {}, { autoDictate: true }, { wechatCompat: true }]) {
+  for (const input of [undefined, {}, { autoDictate: true }, { compatInsert: true }]) {
     const result = Config['~standard'].validate(input)
     assert.equal(result.issues, undefined)
     assert.equal(result.value.autoDictate.get(), input?.autoDictate ?? false)
-    assert.equal(result.value.wechatCompat.get(), input?.wechatCompat ?? false)
+    assert.equal(result.value.compatInsert.get(), input?.compatInsert ?? false)
     assert.deepEqual(result.value.shortcuts.get(), [...DEFAULT_SHORTCUTS])
     assert.deepEqual(result.value.dictationShortcuts.get(), [...DEFAULT_DICTATION_SHORTCUTS])
   }
@@ -39,7 +39,7 @@ test('switches, shortcuts, and dictationShortcuts use expected defaults and acce
 })
 
 test('invalid switches, shortcuts, and dictationShortcuts values are rejected at their fields', () => {
-  for (const field of ['autoDictate', 'wechatCompat']) {
+  for (const field of ['autoDictate', 'compatInsert']) {
     for (const value of ['false', 0, {}]) {
       const result = Config['~standard'].validate({ [field]: value })
       assert.equal(result.value, undefined)

@@ -49,7 +49,7 @@ enum TriggerRole: String {
     private(set) var generation = 0
     private(set) var beeps = 0
     private var destination: Destination?
-    private var wechatCompat = false
+    private var compatInsert = false
     private var returningFocus = false
     private var pendingWarning: DeliveryProblem?
     private(set) var active = false
@@ -107,13 +107,13 @@ enum TriggerRole: String {
         switch event {
         case "locale": signal("locale", (value as? String) ?? NSNull())
         case "autoDictate": if let enabled = value as? Bool { signal("autoDictate", enabled) }
-        case "wechatCompat":
+        case "compatInsert":
             guard let enabled = value as? Bool else { return }
-            wechatCompat = enabled
+            compatInsert = enabled
             // Turning the setting off also withdraws a target captured under it.
             if !enabled, destination?.route == .window {
                 destination = nil
-                publish(.unsupported)
+                publish(.hidden)
             }
         case "shortcuts":
             if let dict = value as? [String: Any],
@@ -139,8 +139,8 @@ enum TriggerRole: String {
                            "compatible": destination?.route == .window] as [String: Any])
     }
     private func capture() throws -> Destination {
-        if let test { return try test.capture(wechatCompat: wechatCompat) }
-        return try Destination.capture(wechatCompat: wechatCompat)
+        if let test { return try test.capture(compat: compatInsert) }
+        return try Destination.capture(compat: compatInsert)
     }
     @discardableResult func commit(_ text: String, generation expected: Int) async -> Destination.Outcome? {
         guard active, generation == expected, let target = destination,
@@ -247,7 +247,7 @@ enum TriggerRole: String {
         } catch {
             destination = nil
             let problem = error as? DeliveryProblem ?? .unsupported
-            canAutoDictate = problem == .unsupported || problem == .permission
+            canAutoDictate = [.unsupported, .hidden, .permission].contains(problem)
             publish(problem)
         }
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {

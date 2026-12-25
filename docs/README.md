@@ -19,15 +19,15 @@ DSH 未设置语言时回退到 macOS `Locale.preferredLanguages` 和英文；�
 Host 通过 `Config.shortcuts`（唤起快捷键，默认 `['Control+Option+Space']`，
 `volatile()`）、`Config.dictationShortcuts`（录音快捷键，默认 `['Dictation']`，
 `volatile()`）与 `Config.autoDictate`（默认 `false`，`volatile()`）提供两组互斥快捷键和「打开时默认语音输入」开关，
-并以 `Config.wechatCompat`（默认 `false`，`volatile()`）提供「微信兼容上屏」开关，
+并以 `Config.compatInsert`（默认 `false`，`volatile()`）提供「兼容上屏」开关，
 Client 在 `plugins.bundle.config` 详情页渲染对应设置项（并调用 `settings.configure({ auto: false })` 禁用自动表单）。
 在详情页录入快捷键时会调用可选的 `shortcuts.recording(true/false)` 暂缓宿主快捷键拦截，
 跨组录入同一按键时会自动从另一组移除。
 配置变更经 `loader/volatile-update` 实时推送 `shortcuts`（`{ toggle, dictation }`）、
-`autoDictate` 和 `wechatCompat` 事件给辅助进程，无需重启或丢弃草稿。
+`autoDictate` 和 `compatInsert` 事件给辅助进程，无需重启或丢弃草稿。
 唤起浮窗时原生端发送 `open` 事件（附带 `canDictate` 与 `forceDictate`）：
-菜单栏与唤起快捷键置 `forceDictate: false`（仅在普通目标、`unsupported` 或 `permission` 时置 `canDictate: true`，
-由 `autoDictate` 与空草稿决定是否静默预检 `catalog` 并自动开始听写）；
+菜单栏与唤起快捷键置 `forceDictate: false`（仅在普通目标、`unsupported`、
+`hidden` 或 `permission` 时置 `canDictate: true`，由 `autoDictate` 与空草稿决定是否静默预检 `catalog` 并自动开始听写）；
 录音快捷键在无待核对上屏警告且未聚焦/受保护时直接响系统提示音而不弹窗，
 成功捕获目标时置 `forceDictate: true` 直接收起选区到末尾并开始录音。
 面板已打开时，菜单栏图标仍直接收起窗口，唤起与录音快捷键改为发送 `shortcut`（`'toggle'` / `'dictation'`）信号：
@@ -77,22 +77,33 @@ Qt 等框架则不实现可写的 `AXSelectedText`，且 Qt 控件的 `AXWindow`
 没有辅助功能权限、无法确认目标或控件不支持写入时保留草稿供手动复制。
 密码框和终端类应用禁止写入。插件不会自动粘贴或模拟发送按键。
 
-### 微信兼容上屏
+### 兼容上屏
 
-据对微信 4.2.1（Qt 5）的反汇编判断，它只在检测到 VoiceOver 等辅助工具时才启用 `QAccessible`，
-平时只公开一个没有控件的窗口，上述按控件确认的路径因此全部失效。
-按[产品设计](../DESIGN.md#微信兼容上屏)，`wechatCompat` 开启且前台应用为 `com.tencent.xinWeChat` 时改用 `WindowTarget`。
+有些应用只公开一个没有控件的窗口，上述按控件确认的路径因此全部失效。
+微信 4.2.1（Qt 5）就是如此：据反汇编判断，它只在检测到 VoiceOver 等辅助工具时才启用 `QAccessible`。
+框架不能说明问题，同样基于 Qt 的 Telegram Desktop 会正常公开控件，
+因此[产品设计](../DESIGN.md#兼容上屏)要求按窗口表现判断。
 
 `Destination.Route` 区分三种上屏方式：`inPlace` 写 `AXSelectedText`，
 `refocus` 还焦后投递事件并回读，`window` 只确认窗口。
-焦点元素为空或只是窗口本身时才选 `window`；微信公开了具体控件时仍走前两种。
-投递前要求同一 `AXFocusedWindow` 连续五次、每次间隔 20 ms 保持焦点，给 Qt 恢复焦点控件留出时间，600 ms 内未满足则留稿。
+常规捕获先唤醒辅助功能树并轮询，仍得到 `unsupported` 时才由 `WindowTarget` 检查焦点窗口。
+焦点元素须为空，或只是应用、窗口、`AXGroup`、`AXUnknown`；窗口的子元素除标题栏按钮和 `AXTitleUIElement` 外，
+也只能是不含控件的 `AXGroup` 或 `AXUnknown`。
+遍历最多 32 个节点，超出或查询失败都不算未公开控件。
+DSH 和 Electron 应用确定会公开控件，只是可能来不及，因此不进入这条路径。
+
+满足条件时，`LSApplicationCategoryType` 为开发工具的应用返回 `protected`，因为此时无法识别内嵌终端；
+`compatInsert` 关闭时返回 `hidden`，浮窗据此说明原因；开启时选用 `window`。
+未声明类别的终端只能靠 `Destination.allowed` 的标识名单拦截。
+
+投递前要求同一 `AXFocusedWindow` 连续五次、每次间隔 20 ms 保持焦点，给应用恢复焦点控件留出时间，600 ms 内未满足则留稿。
+随后再检查一次窗口，唤起后才公开控件的应用返回 `changed`，重新唤起即走常规路径。
 `TextEvents(singleLine:)` 拒绝一切换行与控制字符，浮窗用同样的规则提前禁用上屏并说明原因。
 
 `window` 方式无法回读，因此上屏结果是 `posted` 而不是 `inserted`。
 浮窗收到 `posted` 后保留草稿，下次打开时全选并显示核对提示。
 草稿未改动时，唤起快捷键只收起浮窗；按 Enter 或点箭头才会再次上屏。
-运行中关闭开关会立即撤回已捕获的微信目标。
+运行中关闭开关会立即撤回已捕获的 `window` 目标。
 
 ## 听写和润色
 
@@ -114,7 +125,7 @@ AVFoundation 在串行队列中采集单声道 16 kHz PCM16，每 800 帧计算�
 
 `npm test` 在一次性目录用 DSH Loader 加载插件真实补丁，验证 Web 和桌面分支、
 进程启停、管道取消、识别器变化与润色请求边界。
-macOS 自测使用静音采样缓冲、模拟电平和服务回复，驱动实际 WebKit 界面。
+macOS 自测使用静音采样缓冲、模拟电平和服务回复，驱动实际 WebKit 界面，并用真实的 AppKit 窗口验证「未公开控件」的判断。
 给 `bin/desktop-input "$PWD/bin/panel.js" --self-test` 设置 `DSH_INPUT_TEST_OUTPUT` 为已有的空目录，
 可导出明暗截图与电平变化帧。
 跨应用验收应覆盖原位插入、选区替换、焦点返回、切换应用、快捷键冲突、权限拒绝和不支持的编辑控件。

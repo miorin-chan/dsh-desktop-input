@@ -51,7 +51,7 @@ export interface SettingsInjected {
   readonly writeShortcuts: (shortcuts: string[]) => Promise<boolean>
   readonly writeDictationShortcuts: (shortcuts: string[]) => Promise<boolean>
   readonly writeAutoDictate: (autoDictate: boolean) => Promise<boolean>
-  readonly writeWechatCompat: (wechatCompat: boolean) => Promise<boolean>
+  readonly writeCompatInsert: (compatInsert: boolean) => Promise<boolean>
   readonly setRecording?: (active: boolean) => void
   readonly hooks: { readonly preferences: ConfigForm<Preferences> }
 }
@@ -87,9 +87,9 @@ function SwitchRow({ title, hint, value, write, disabled, feedbackOf }: {
   )
 }
 
-/** Plugin page settings for shortcuts, automatic dictation on open, and WeChat compatibility mode. */
+/** Plugin page settings for shortcuts, automatic dictation on open, and compatibility mode. */
 export function Settings({
-  view, t, writeShortcuts, writeDictationShortcuts, writeAutoDictate, writeWechatCompat, setRecording, usePreferences,
+  view, t, writeShortcuts, writeDictationShortcuts, writeAutoDictate, writeCompatInsert, setRecording, usePreferences,
 }: SettingsProps) {
   const { status, writable, value } = usePreferences((form: ConfigFormSnapshot<Preferences>) => form)
   const shortcutsOk = useRef(false)
@@ -278,8 +278,8 @@ export function Settings({
       {renderShortcutRow('dictationShortcuts')}
       <SwitchRow title={t('autoDictate')} hint={t('autoDictateHint')} value={value?.autoDictate ?? false}
         write={writeAutoDictate} disabled={baseDisabled} feedbackOf={feedbackOf} />
-      <SwitchRow title={t('wechatCompat')} hint={t('wechatCompatHint')} value={value?.wechatCompat ?? false}
-        write={writeWechatCompat} disabled={baseDisabled} feedbackOf={feedbackOf} />
+      <SwitchRow title={t('compatInsert')} hint={t('compatInsertHint')} value={value?.compatInsert ?? false}
+        write={writeCompatInsert} disabled={baseDisabled} feedbackOf={feedbackOf} />
     </KnobsPanel>
   )
 }

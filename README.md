@@ -42,18 +42,22 @@ The plugin never reads the entire document, simulates a send keystroke or pastes
 Drafts live in memory until you disable **Desktop input** or quit DSH.
 If the helper stops, re-enable the plugin.
 
-### Use it in WeChat
+### Compatibility mode
 
-WeChat hides its chat box from macOS Accessibility, so insertion is unavailable by default.
-Turn on **WeChat compatibility mode** on the plugin detail page (off by default,
-WeChat only), click into the chat box and open the editor.
-The plugin types a single-line draft at WeChat's current cursor.
+Some apps, such as WeChat, hide their text fields from macOS Accessibility.
+Insertion is unavailable there by default, and the editor says why.
+Turn on **Compatibility mode** on the plugin detail page (off by default),
+click into the text field and open the editor.
+The plugin types a single-line draft at the app's current cursor.
 You still send the message yourself.
+The plugin recognizes these apps by whether the window exposes any controls, so other apps are unaffected.
+Terminals and developer tools are excluded.
 
-The plugin can confirm only that the WeChat window is unchanged, not the cursor position,
-the open chat or the result, so check the chat afterwards.
+The plugin can confirm only that the window is unchanged, not the cursor position,
+the open chat or the result, so check the text field afterwards.
+If the cursor is not in a text field, the app may treat the text as shortcuts.
 The draft stays selected for the next time you open the editor, ready to be replaced by typing or dictating.
-If nothing arrived, click into the chat box, reopen the editor and press Enter to try again.
+If nothing arrived, click into the text field, reopen the editor and press Enter to try again.
 Drafts with line breaks are not inserted.
 
 ## Dictation and refinement

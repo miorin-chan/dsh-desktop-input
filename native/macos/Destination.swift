@@ -3,7 +3,8 @@ import ApplicationServices
 import Carbon.HIToolbox
 
 enum DeliveryProblem: String, Error {
-    case permission, unsupported, protected, changed, uncertain, manual
+    // `hidden` is an app that publishes no controls while compatibility mode is off.
+    case permission, unsupported, hidden, protected, changed, uncertain, manual
 }
 
 // The WebKit page receives only a short display name and a single-use revision.
@@ -20,19 +21,25 @@ enum DeliveryProblem: String, Error {
     let insert: @MainActor (String) async throws -> Void
     var outcome: Outcome { route == .window ? .posted : .inserted }
 
-    static func capture(wechatCompat: Bool) throws -> Destination {
+    static func capture(compat: Bool) throws -> Destination {
         guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != getpid(), !app.isTerminated else { throw DeliveryProblem.unsupported }
         guard allowed(app.bundleIdentifier), !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
         let name = app.localizedName ?? "macOS"
-        if WindowTarget.supports(app.bundleIdentifier, wechatCompat: wechatCompat), let target = WindowTarget(app) {
+        let engine = EditorEngine(app)
+        let target: TextSelection
+        do { target = try TextSelection.capture(app, engine: engine) }
+        catch DeliveryProblem.unsupported {
+            // DSH and Electron do publish their controls, sometimes later than the capture waits.
+            guard engine == .native, let window = WindowTarget(app) else { throw DeliveryProblem.unsupported }
+            let category = app.bundleURL.flatMap(Bundle.init(url:))?.object(forInfoDictionaryKey: "LSApplicationCategoryType")
+            guard !WindowTarget.mayHostTerminal(category: category as? String) else { throw DeliveryProblem.protected }
+            guard compat else { throw DeliveryProblem.hidden }
             return Destination(name: name, pid: app.processIdentifier, route: .window) { text in
-                try await target.input(text, into: app)
+                try await window.input(text, into: app)
             }
         }
-        let engine = EditorEngine(app)
-        let target = try TextSelection.capture(app, engine: engine)
         return Destination(name: name, pid: app.processIdentifier, route: target.method == .unicode ? .refocus : .inPlace) { text in
             guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
             guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
@@ -73,6 +80,15 @@ private extension AXUIElement {
         return AXUIElementIsAttributeSettable(self, name as CFString, &writable) == .success && writable.boolValue
     }
     var classes: [String] { read("AXDOMClassList") as? [String] ?? [] }
+    // An element without children is empty; one that cannot be queried is nil.
+    var children: [AXUIElement]? {
+        var raw: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(self, kAXChildrenAttribute as CFString, &raw) {
+        case .success: return raw as? [AXUIElement]
+        case .noValue, .attributeUnsupported: return []
+        default: return nil
+        }
+    }
 
     // WebKit and Chromium expose DOM attributes on web editors (including
     // integrated terminals). Detect web nodes and reject terminal widgets
@@ -184,34 +200,60 @@ struct TextEvents {
     }
 }
 
-// WeChat turns its accessibility tree off, leaving a window without any controls.
-// This opt-in target can confirm only that window: not the chat, the caret or the result.
+// Some apps never publish their controls, leaving a window with only its title bar.
+// This opt-in target can confirm only that window: not the field, the caret or the result.
 @MainActor struct WindowTarget {
     private let window: AXUIElement
 
-    static func supports(_ identifier: String?, wechatCompat: Bool) -> Bool {
-        wechatCompat && identifier == "com.tencent.xinWeChat"
-    }
-    // A focused control means the tree is available, so the regular checks apply.
-    static func hidesControls(focusedRole: String?) -> Bool {
-        guard let focusedRole else { return true }
-        return [kAXWindowRole, kAXApplicationRole, kAXUnknownRole].contains(focusedRole)
+    init?(_ app: NSRunningApplication) {
+        guard let window = Self.focusedWindow(of: Self.client(app)) else { return nil }
+        self.window = window
     }
 
-    init?(_ app: NSRunningApplication) {
+    // A terminal cannot be recognized without controls, and code editors often embed one.
+    static func mayHostTerminal(category: String?) -> Bool { category == "public.app-category.developer-tools" }
+
+    // True only when the window answers and holds nothing beyond its title bar and empty containers.
+    // A failed query or any other control leaves the decision to the regular checks.
+    static func hidesControls(_ window: AXUIElement) -> Bool {
+        let titleBar = [kAXCloseButtonSubrole, kAXMinimizeButtonSubrole, kAXZoomButtonSubrole,
+                        kAXFullScreenButtonSubrole, kAXToolbarButtonSubrole]
+        let title = window.element(kAXTitleUIElementAttribute)
+        var pending = [window]
+        for _ in 0..<32 {
+            guard let node = pending.popLast() else { return true }
+            guard let children = node.children else { return false }
+            for child in children {
+                if let title, CFEqual(child, title) { continue }
+                AXUIElementSetMessagingTimeout(child, 0.15)
+                if let subrole = child.read(kAXSubroleAttribute) as? String, titleBar.contains(subrole) { continue }
+                guard let role = child.read(kAXRoleAttribute) as? String,
+                      [kAXGroupRole, kAXUnknownRole].contains(role) else { return false }
+                pending.append(child)
+            }
+        }
+        return false
+    }
+
+    private static func client(_ app: NSRunningApplication) -> AXUIElement {
         let client = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(client, 0.35)
-        guard let window = client.element(kAXFocusedWindowAttribute),
-              Self.hidesControls(focusedRole: client.element(kAXFocusedUIElementAttribute)?.read(kAXRoleAttribute) as? String)
-        else { return nil }
-        self.window = window
+        return client
+    }
+    private static func focusedWindow(of client: AXUIElement) -> AXUIElement? {
+        if let focused = client.element(kAXFocusedUIElementAttribute) {
+            guard let role = focused.read(kAXRoleAttribute) as? String,
+                  [kAXWindowRole, kAXApplicationRole, kAXGroupRole, kAXUnknownRole].contains(role) else { return nil }
+        }
+        guard let window = client.element(kAXFocusedWindowAttribute) else { return nil }
+        AXUIElementSetMessagingTimeout(window, 0.35)
+        return hidesControls(window) ? window : nil
     }
 
     func input(_ text: String, into app: NSRunningApplication) async throws {
         let events = try TextEvents(singleLine: text)
-        let client = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(client, 0.35)
-        // Qt restores its focused widget after the window becomes key. Wait for a
+        let client = Self.client(app)
+        // Toolkits restore their focused widget after the window becomes key. Wait for a
         // steady window because the widget itself cannot be observed.
         let deadline = ContinuousClock.now + .milliseconds(600)
         var steady = 0
@@ -224,6 +266,9 @@ struct TextEvents {
         } while ContinuousClock.now < deadline
         guard steady == 5 else { throw DeliveryProblem.changed }
         guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
+        // An app that has published its controls since capture must pass the regular checks instead.
+        guard let current = Self.focusedWindow(of: client), CFEqual(current, window),
+              NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
         guard !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
         events.down.postToPid(app.processIdentifier)
         events.up.postToPid(app.processIdentifier)
