@@ -97,6 +97,42 @@ test('provider diagnostics cannot leak through the speech result', async () => {
   assert.equal((await call('transcribe', input)).error.code, 'service-error')
 })
 
+test('catalog prewarms only standby host-local providers and ignores prepare failures', async () => {
+  const { call, input, seen, speechToText, local, cloud, selection } = setupSpeech()
+  const prepared = []
+  speechToText.prepare = id => { prepared.push(id) }
+
+  // Standby host-local triggers prepare; ready, waking, failed, and cloud do not.
+  local.preparation.phase = 'standby'
+  assert.equal((await call('catalog')).ok, true)
+  assert.deepEqual(prepared, ['local'])
+  for (const phase of ['ready', 'waking', 'failed']) {
+    local.preparation.phase = phase
+    assert.equal((await call('catalog')).ok, true)
+  }
+  selection.providerId = cloud.id
+  cloud.preparation = { phase: 'standby' }
+  assert.equal((await call('catalog')).ok, true)
+  assert.deepEqual(prepared, ['local'])
+
+  // Synchronous throw from prepare does not break catalog or subsequent transcribe across standby -> waking / ready.
+  selection.providerId = local.id
+  local.preparation.phase = 'standby'
+  speechToText.prepare = () => { throw new Error('warmup failed') }
+  assert.equal((await call('catalog')).ok, true)
+  local.preparation.phase = 'waking'
+  assert.equal((await call('transcribe', input)).ok, true)
+  local.preparation.phase = 'ready'
+  assert.equal((await call('transcribe', input)).ok, true)
+  assert.equal(seen.length, 2)
+
+  // Asynchronous rejection from prepare is swallowed cleanly.
+  local.preparation.phase = 'standby'
+  speechToText.prepare = async () => { throw new Error('async warmup failed') }
+  assert.equal((await call('catalog')).ok, true)
+  await new Promise(resolve => setImmediate(resolve))
+})
+
 function setupRefine() {
   const requests = []
   const browserPeer = {}

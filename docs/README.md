@@ -114,6 +114,7 @@ AVFoundation 在串行队列中采集单声道 16 kHz PCM16，每 800 帧计算�
 取消、录音中失焦或设备中断都会丢弃音频。
 
 原生端用私有管道向 Host 请求 `catalog`、`transcribe`、`plan` 和 `polish`，按请求序号取消。
+查询 `catalog` 时，若所选 `host-local` 识别器处于 `standby`，Host 尽力而为地调用可选的 `prepare` 预热。
 转写前核对录音时与当前的服务、处理位置、语言和 WAV 格式。
 服务变化时不改投其他识别器。
 润色通过进程内的 `/api/dictation-refine/plan` 和 `/api/dictation-refine/polish` 使用现有插件，

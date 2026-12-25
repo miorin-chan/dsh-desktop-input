@@ -16,6 +16,7 @@ interface SpeechService {
   snapshot(): Pick<SpeechCatalog, 'providers' | 'selection'>
   resolve(input: { providerId: string; language: string; audio: Uint8Array }): SpeechSpec
   transcribe(spec: SpeechSpec, signal: AbortSignal): Promise<SpeechTranscript>
+  prepare?(providerId: string): void
 }
 interface Connection {
   browserPeer: unknown
@@ -86,6 +87,17 @@ function speechBridge(ctx: Context) {
       const target = destination(current)
       if (method === 'catalog') {
         selected = target
+        if (target) {
+          const provider = current.providers.find(p => p.id === target.providerId)
+          if (provider?.location === 'host-local' && provider.preparation.phase === 'standby') {
+            try {
+              const pending: unknown = service.prepare?.(target.providerId)
+              if (pending && typeof (pending as PromiseLike<unknown>).then === 'function') {
+                void Promise.resolve(pending).catch(() => {})
+              }
+            } catch { /* best-effort prewarm */ }
+          }
+        }
         return { ok: true, value: current }
       }
       // Require all three to agree: what the UI saw, the pinned request, and the live Host.
