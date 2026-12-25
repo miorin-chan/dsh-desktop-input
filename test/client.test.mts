@@ -58,7 +58,7 @@ function source(initial) {
 function activate(t, {
   form: initial = {
     status: 'ready', writable: true,
-    value: { shortcuts: [...DEFAULT_TOGGLE], dictationShortcuts: [...DEFAULT_DICTATION], autoDictate: false, compatInsert: false },
+    value: { shortcuts: [...DEFAULT_TOGGLE], dictationShortcuts: [...DEFAULT_DICTATION], autoDictate: false, compatInsert: true },
   },
   set,
   recordingCalls,
@@ -174,15 +174,15 @@ test('summary view renders nothing and page view toggles optimistically via swit
   assert.equal(toggle.disabled, false)
 })
 
-test('inserting without a detected text field is off by default and saves without touching other settings', async t => {
+test('inserting without a detected text field can be turned off and saves without touching other settings', async t => {
   const { writes, render } = activate(t)
   const page = await render('page', 'zh')
   const [auto, compat] = page.querySelectorAll('[role="switch"]')
   assert.equal(compat.getAttribute('aria-label'), '识别不到输入框时仍然上屏')
-  assert.equal(compat.getAttribute('aria-checked'), 'false')
-  await React.act(async () => { compat.click() })
-  assert.deepEqual(writes, [['compatInsert', true]])
   assert.equal(compat.getAttribute('aria-checked'), 'true')
+  await React.act(async () => { compat.click() })
+  assert.deepEqual(writes, [['compatInsert', false]])
+  assert.equal(compat.getAttribute('aria-checked'), 'false')
   assert.equal(auto.getAttribute('aria-checked'), 'false')
 })
 

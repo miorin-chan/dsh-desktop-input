@@ -78,12 +78,12 @@ test('switch changes reach a running helper once each', { skip: !mac }, async t 
   const { entry } = await fixture(t, 'desktop', undefined, bundle)
   const received = async () => (await readFile(`${helper}.log`, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
     .filter(({ event }) => event === 'autoDictate' || event === 'compatInsert')
-  const initial = [{ event: 'autoDictate', value: false }, { event: 'compatInsert', value: false }]
+  const initial = [{ event: 'autoDictate', value: false }, { event: 'compatInsert', value: true }]
   await t.waitFor(async () => assert.deepEqual(await received(), initial), { timeout: 5000 })
-  await entry.update({ config: { compatInsert: true } })
-  await entry.update({ config: { compatInsert: true, autoDictate: true } })
+  await entry.update({ config: { compatInsert: false } })
+  await entry.update({ config: { compatInsert: false, autoDictate: true } })
   await t.waitFor(async () => assert.deepEqual(await received(),
-    [...initial, { event: 'compatInsert', value: true }, { event: 'autoDictate', value: true }]), { timeout: 5000 })
+    [...initial, { event: 'compatInsert', value: false }, { event: 'autoDictate', value: true }]), { timeout: 5000 })
 })
 
 test('desktop disable, re-enable and shutdown each join the native process', { skip: !mac }, async t => {

@@ -19,7 +19,7 @@ DSH 未设置语言时回退到 macOS `Locale.preferredLanguages` 和英文；�
 Host 通过 `Config.shortcuts`（唤起快捷键，默认 `['Control+Option+Space']`，
 `volatile()`）、`Config.dictationShortcuts`（录音快捷键，默认 `['Dictation']`，
 `volatile()`）与 `Config.autoDictate`（默认 `false`，`volatile()`）提供两组互斥快捷键和「打开时默认语音输入」开关，
-并以 `Config.compatInsert`（默认 `false`，`volatile()`）提供「识别不到输入框时仍然上屏」开关，
+并以 `Config.compatInsert`（默认 `true`，`volatile()`）提供「识别不到输入框时仍然上屏」开关，
 Client 在 `plugins.bundle.config` 详情页渲染对应设置项（并调用 `settings.configure({ auto: false })` 禁用自动表单）。
 在详情页录入快捷键时会调用可选的 `shortcuts.recording(true/false)` 暂缓宿主快捷键拦截，
 跨组录入同一按键时会自动从另一组移除。
@@ -132,6 +132,6 @@ macOS 自测使用静音采样缓冲、模拟电平和服务回复，驱动实�
 在 DSH 桌面版的空白会话输入栏上屏一段带表情的中文，再从中间插入文字，选中新增部分并替换为多行内容。
 每次确认草稿仅更新一次、光标位于新增内容末尾、会话未发送。
 浮窗打开后移动原光标，应拒绝写入并显示原草稿。
-开启「识别不到输入框时仍然上屏」后，在微信「文件传输助手」中依次验证单行插入、
+保持「识别不到输入框时仍然上屏」默认开启，在微信「文件传输助手」中依次验证单行插入、
 替换选中文字、上屏前切换到另一个微信窗口时留稿，以及消息从未自动发送。
 人工验收另需覆盖实际设备和权限、真实识别和模型、菜单栏点击、系统输入法候选、手动复制和多显示器拖动。

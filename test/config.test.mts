@@ -5,11 +5,11 @@ import { Config } from '../index.js'
 import { DEFAULT_DICTATION_SHORTCUTS, DEFAULT_SHORTCUTS, MAX_SHORTCUTS } from '../src/shortcut.ts'
 
 test('switches, shortcuts, and dictationShortcuts use expected defaults and accept valid updates', () => {
-  for (const input of [undefined, {}, { autoDictate: true }, { compatInsert: true }]) {
+  for (const input of [undefined, {}, { autoDictate: true }, { compatInsert: false }]) {
     const result = Config['~standard'].validate(input)
     assert.equal(result.issues, undefined)
     assert.equal(result.value.autoDictate.get(), input?.autoDictate ?? false)
-    assert.equal(result.value.compatInsert.get(), input?.compatInsert ?? false)
+    assert.equal(result.value.compatInsert.get(), input?.compatInsert ?? true)
     assert.deepEqual(result.value.shortcuts.get(), [...DEFAULT_SHORTCUTS])
     assert.deepEqual(result.value.dictationShortcuts.get(), [...DEFAULT_DICTATION_SHORTCUTS])
   }
@@ -32,6 +32,7 @@ test('switches, shortcuts, and dictationShortcuts use expected defaults and acce
   assert.deepEqual(rehydrated.dict.dictationShortcuts.meta.default, [...DEFAULT_DICTATION_SHORTCUTS])
   assert.ok(rehydrated.dict.dictationShortcuts.inner.meta.pattern?.source)
   assert.equal(rehydrated.dict.autoDictate.meta.default, false)
+  assert.equal(rehydrated.dict.compatInsert.meta.default, true)
   assert.deepEqual(rehydrated({ shortcuts: ['F13'], dictationShortcuts: ['Option+Space'] }).shortcuts.get(), ['F13'])
   assert.deepEqual(rehydrated({ shortcuts: ['F13'], dictationShortcuts: ['Option+Space'] }).dictationShortcuts.get(), ['Option+Space'])
   assert.throws(() => rehydrated({ shortcuts: ['Shift+A'] }))

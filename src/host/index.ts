@@ -33,7 +33,7 @@ export const Config = z.object({
   shortcuts: z.array(z.string().pattern(SHORTCUT_PATTERN)).max(MAX_SHORTCUTS).default([...DEFAULT_SHORTCUTS]).volatile(),
   dictationShortcuts: z.array(z.string().pattern(SHORTCUT_PATTERN)).max(MAX_SHORTCUTS).default([...DEFAULT_DICTATION_SHORTCUTS]).volatile(),
   autoDictate: z.boolean().default(false).volatile(),
-  compatInsert: z.boolean().default(false).volatile(),
+  compatInsert: z.boolean().default(true).volatile(),
 })
 
 export function apply(ctx: Context, config: HostConfig = Config({})): void {

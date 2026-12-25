@@ -49,6 +49,7 @@ enum TriggerRole: String {
     private(set) var generation = 0
     private(set) var beeps = 0
     private var destination: Destination?
+    // Stays off until the Host sends the setting, which is on by default.
     private var compatInsert = false
     private var returningFocus = false
     private var pendingWarning: DeliveryProblem?

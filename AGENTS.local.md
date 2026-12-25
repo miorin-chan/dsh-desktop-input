@@ -25,9 +25,10 @@ in the workspace root's `AGENTS.local.md` and `.agents/skills/`; keep only rules
   The helper owns the destination.
   Keep application identity, selection and surrounding draft out of Host IPC.
   Write only through the original writable selection after rechecking focus.
-  The one exception is the opt-in insertion without a detected text field (`compatInsert`),
+  The one exception is insertion without a detected text field (`compatInsert`),
   defined in [DESIGN.md](DESIGN.md), which can only recheck the window.
-  Keep it off by default, and select it by what the window exposes rather than by application name.
+  It is on by default and users can turn it off.
+  Select it by what the window exposes rather than by application name.
   Never simulate a send key or retry an uncertain write.
   Allow only the requested recording or refinement passage to reach the configured service.
   Keep content, recordings and service diagnostics out of logs.

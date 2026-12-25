@@ -45,13 +45,13 @@ If the helper stops, re-enable the plugin.
 ### When the text field can't be detected
 
 Some apps, such as WeChat, don't let the plugin see their text fields.
-Insertion is unavailable there by default, and the editor says why.
-Turn on **Insert even when the text field can't be detected** on the plugin detail page (off by default),
-click into the text field and open the editor.
+To insert there, click into the text field first, then open the editor.
 The plugin types a single-line draft at the cursor, and the editor shows **Field not confirmed** next to the app name.
 You still send the message yourself. The plugin recognizes these apps by itself, and other apps are unaffected:
 if you simply have not clicked into a text field, the editor still asks you to.
 Terminals and developer tools are excluded.
+To stop inserting into these apps, turn off **Insert even when the text field can't be detected**
+on the plugin detail page.
 
 The plugin can confirm only that the window is unchanged, not the cursor position,
 the open chat or the result, so check the text field afterwards.

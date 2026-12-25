@@ -278,7 +278,7 @@ export function Settings({
       {renderShortcutRow('dictationShortcuts')}
       <SwitchRow title={t('autoDictate')} hint={t('autoDictateHint')} value={value?.autoDictate ?? false}
         write={writeAutoDictate} disabled={baseDisabled} feedbackOf={feedbackOf} />
-      <SwitchRow title={t('compatInsert')} hint={t('compatInsertHint')} value={value?.compatInsert ?? false}
+      <SwitchRow title={t('compatInsert')} hint={t('compatInsertHint')} value={value?.compatInsert ?? true}
         write={writeCompatInsert} disabled={baseDisabled} feedbackOf={feedbackOf} />
     </KnobsPanel>
   )
