@@ -9,19 +9,31 @@ enum DeliveryProblem: String, Error {
 // The WebKit page receives only a short display name and a single-use revision.
 // Element references, ranges and window identity never cross the native boundary.
 @MainActor struct Destination {
+    // Only the first two routes confirm the editor and read back the result.
+    enum Route { case inPlace, refocus, window }
+    // What a finished insertion can claim about the text.
+    enum Outcome: String { case inserted, posted }
+
     let name: String
     let pid: pid_t
-    let returnFocus: Bool
+    let route: Route
     let insert: @MainActor (String) async throws -> Void
+    var outcome: Outcome { route == .window ? .posted : .inserted }
 
-    static func capture() throws -> Destination {
+    static func capture(wechatCompat: Bool) throws -> Destination {
         guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != getpid(), !app.isTerminated else { throw DeliveryProblem.unsupported }
         guard allowed(app.bundleIdentifier), !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
+        let name = app.localizedName ?? "macOS"
+        if WindowTarget.supports(app.bundleIdentifier, wechatCompat: wechatCompat), let target = WindowTarget(app) {
+            return Destination(name: name, pid: app.processIdentifier, route: .window) { text in
+                try await target.input(text, into: app)
+            }
+        }
         let engine = EditorEngine(app)
         let target = try TextSelection.capture(app, engine: engine)
-        return Destination(name: app.localizedName ?? "macOS", pid: app.processIdentifier, returnFocus: target.method == .unicode) { text in
+        return Destination(name: name, pid: app.processIdentifier, route: target.method == .unicode ? .refocus : .inPlace) { text in
             guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
             guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
             guard !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
@@ -147,6 +159,12 @@ struct TextEvents {
     let down: CGEvent
     let up: CGEvent
 
+    // Without a readable selection, a line break could reach a chat's Send action unnoticed.
+    init(singleLine text: String) throws {
+        guard !text.unicodeScalars.contains(where: { $0.value < 32 || CharacterSet.newlines.contains($0) }) else { throw DeliveryProblem.manual }
+        try self.init(text)
+    }
+
     init(_ text: String) throws {
         guard let first = text.unicodeScalars.first, first.value >= 32, text.utf16.count <= 32767,
               !text.unicodeScalars.contains(where: { ($0.value < 32 && $0 != "\n" && $0 != "\t") || $0.value == 127 || (0xF700...0xF8FF).contains($0.value) }),
@@ -163,6 +181,52 @@ struct TextEvents {
         guard actual == units.count, encoded == units else { throw DeliveryProblem.manual }
         self.down = down
         self.up = up
+    }
+}
+
+// WeChat turns its accessibility tree off, leaving a window without any controls.
+// This opt-in target can confirm only that window: not the chat, the caret or the result.
+@MainActor struct WindowTarget {
+    private let window: AXUIElement
+
+    static func supports(_ identifier: String?, wechatCompat: Bool) -> Bool {
+        wechatCompat && identifier == "com.tencent.xinWeChat"
+    }
+    // A focused control means the tree is available, so the regular checks apply.
+    static func hidesControls(focusedRole: String?) -> Bool {
+        guard let focusedRole else { return true }
+        return [kAXWindowRole, kAXApplicationRole, kAXUnknownRole].contains(focusedRole)
+    }
+
+    init?(_ app: NSRunningApplication) {
+        let client = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(client, 0.35)
+        guard let window = client.element(kAXFocusedWindowAttribute),
+              Self.hidesControls(focusedRole: client.element(kAXFocusedUIElementAttribute)?.read(kAXRoleAttribute) as? String)
+        else { return nil }
+        self.window = window
+    }
+
+    func input(_ text: String, into app: NSRunningApplication) async throws {
+        let events = try TextEvents(singleLine: text)
+        let client = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(client, 0.35)
+        // Qt restores its focused widget after the window becomes key. Wait for a
+        // steady window because the widget itself cannot be observed.
+        let deadline = ContinuousClock.now + .milliseconds(600)
+        var steady = 0
+        repeat {
+            guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw DeliveryProblem.changed }
+            let focused = client.element(kAXFocusedWindowAttribute).map { CFEqual($0, window) } ?? false
+            steady = focused ? steady + 1 : 0
+            if steady == 5 { break }
+            try await Task.sleep(for: .milliseconds(20))
+        } while ContinuousClock.now < deadline
+        guard steady == 5 else { throw DeliveryProblem.changed }
+        guard AXIsProcessTrusted() else { throw DeliveryProblem.permission }
+        guard !IsSecureEventInputEnabled() else { throw DeliveryProblem.protected }
+        events.down.postToPid(app.processIdentifier)
+        events.up.postToPid(app.processIdentifier)
     }
 }
 

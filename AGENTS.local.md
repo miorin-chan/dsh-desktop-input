@@ -25,6 +25,8 @@ in the workspace root's `AGENTS.local.md` and `.agents/skills/`; keep only rules
   The helper owns the destination.
   Keep application identity, selection and surrounding draft out of Host IPC.
   Write only through the original writable selection after rechecking focus.
+  The one exception is the opt-in WeChat mode defined in [DESIGN.md](DESIGN.md),
+  which can only recheck the window; do not extend it to other apps or enable it by default.
   Never simulate a send key or retry an uncertain write.
   Allow only the requested recording or refinement passage to reach the configured service.
   Keep content, recordings and service diagnostics out of logs.

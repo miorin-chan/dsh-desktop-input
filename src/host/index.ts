@@ -18,18 +18,22 @@ export interface Preferences {
   dictationShortcuts: string[]
   /** Automatically start dictation when opening an empty floating editor via toggle or menu bar. */
   autoDictate: boolean
+  /** Insert single-line drafts into WeChat after confirming only its window, not the caret or the result. */
+  wechatCompat: boolean
 }
 
 export interface HostConfig {
   shortcuts: Volatile<string[]>
   dictationShortcuts: Volatile<string[]>
   autoDictate: Volatile<boolean>
+  wechatCompat: Volatile<boolean>
 }
 
 export const Config = z.object({
   shortcuts: z.array(z.string().pattern(SHORTCUT_PATTERN)).max(MAX_SHORTCUTS).default([...DEFAULT_SHORTCUTS]).volatile(),
   dictationShortcuts: z.array(z.string().pattern(SHORTCUT_PATTERN)).max(MAX_SHORTCUTS).default([...DEFAULT_DICTATION_SHORTCUTS]).volatile(),
   autoDictate: z.boolean().default(false).volatile(),
+  wechatCompat: z.boolean().default(false).volatile(),
 })
 
 export function apply(ctx: Context, config: HostConfig = Config({})): void {
@@ -41,7 +45,7 @@ export function apply(ctx: Context, config: HostConfig = Config({})): void {
   const executable = fileURLToPath(new URL('./bin/desktop-input', import.meta.url))
   const panel = fileURLToPath(new URL('./bin/panel.js', import.meta.url))
   let pair = normalizeShortcutPair(config.shortcuts.get(), config.dictationShortcuts.get())
-  let autoDictate = config.autoDictate.get()
+  const switches = { autoDictate: config.autoDictate.get(), wechatCompat: config.wechatCompat.get() }
   let locale: string | null | undefined
   let push: Notify | undefined
   const shortcutPayload = () => ({ toggle: pair.shortcuts, dictation: pair.dictationShortcuts })
@@ -52,10 +56,11 @@ export function apply(ctx: Context, config: HostConfig = Config({})): void {
       pair = nextPair
       push?.('shortcuts', shortcutPayload())
     }
-    const nextAuto = config.autoDictate.get()
-    if (nextAuto !== autoDictate) {
-      autoDictate = nextAuto
-      push?.('autoDictate', autoDictate)
+    for (const key of ['autoDictate', 'wechatCompat'] as const) {
+      const next = config[key].get()
+      if (next === switches[key]) continue
+      switches[key] = next
+      push?.(key, next)
     }
   })
   observeLocale(ctx, next => {
@@ -66,7 +71,7 @@ export function apply(ctx: Context, config: HostConfig = Config({})): void {
     notify => {
       push = notify
       notify('shortcuts', shortcutPayload())
-      notify('autoDictate', autoDictate)
+      for (const [key, enabled] of Object.entries(switches)) notify(key, enabled)
       if (locale !== undefined) notify('locale', locale)
       return () => { if (push === notify) push = undefined }
     }), 'desktop-input: macOS panel')

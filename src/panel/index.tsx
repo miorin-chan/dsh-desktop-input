@@ -1,11 +1,14 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPassageRefinement, insertTranscript, type DraftRange, type DictationAction } from '@miorin/dsh-voice-dictation'
-import { currentAutoDictate, currentLabels, currentLanguage, listen, native, runtime, startAutoDictation, type Destination } from './bridge.js'
+import { currentAutoDictate, currentLabels, currentLanguage, listen, native, runtime, startAutoDictation, type Destination, type Outcome } from './bridge.js'
 import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
 import { labelsFor, type Language } from './labels.js'
 import { localPlan } from './local.js'
 import css from './panel.css'
+
+// Mirrors the native single-line check, which has the final say.
+const lineBreak = /[\u0000-\u001f\u0085\u2028\u2029]/u
 
 document.head.appendChild(document.createElement('style')).textContent = css
 
@@ -18,7 +21,7 @@ function Composer() {
   const [language, setLanguage] = useState<Language>(currentLanguage)
   const t = labelsFor(language)
   const [draft, setDraft] = useState('')
-  const [{ generation, name, problem }, setDestination] = useState<Destination>({ generation: 0, name: '', problem: '' })
+  const [{ generation, name, compatible, problem }, setDestination] = useState<Destination>({ generation: 0, name: '', compatible: false, problem: '' })
   const [note, hint] = useState<'' | 'unchanged'>('')
   const [manual, setManual] = useState<DictationAction>()
   const [composing, setComposing] = useState(false)
@@ -26,6 +29,10 @@ function Composer() {
   const [wrapped, setWrapped] = useState(false)
   const [editorShown, setEditorShown] = useState(false)
   const [pendingClose, setPendingClose] = useState(false)
+  // The untouched draft was already posted once without confirmation.
+  const [posted, setPosted] = useState(false)
+  const postedRef = useRef(posted)
+  postedRef.current = posted
   const submitting = useRef(false)
   const openEpoch = useRef(0)
   const returnKey = useRef<{ generation: number; draft: string } | null>(null)
@@ -49,6 +56,7 @@ function Composer() {
         }
       } finally { replacing.current = false }
       setDraft(area.value)
+      setPosted(false)
       if (area.value !== result.text) return { kind: 'blocked' as const }
     }
     return result
@@ -65,6 +73,7 @@ function Composer() {
     }
     setPendingClose(false)
     setDraft(area.value)
+    setPosted(false)
     hint('')
   }
   const local = useMemo(() => createPassageRefinement(() => ({
@@ -91,9 +100,13 @@ function Composer() {
   const localActive = !!manual && !action && !voice.expanded
   const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy' || manual?.kind === 'busy'
   const present = !!draft.trim()
-  const canInsert = generation > 0 && !busy && !composing && !sending && present
+  const destination = compatible ? `${name} · ${t.compatible}` : name
+  const ready = compatible ? t.compatibleReady : t.ready
+  const multiline = compatible && lineBreak.test(draft)
+  const notice = multiline ? 'multiline' : posted ? 'posted' : note
+  const canInsert = generation > 0 && !busy && !composing && !sending && present && !multiline
   const compactVoice = voice.expanded && !draft && !editorShown && state.phase !== 'review'
-  const compact = !problem && !note && !manual?.review && !action?.review && (voice.expanded ? compactVoice : !wrapped)
+  const compact = !problem && !notice && !manual?.review && !action?.review && (voice.expanded ? compactVoice : !wrapped)
   const hideEditor = compact && compactVoice
 
   useLayoutEffect(() => {
@@ -115,7 +128,7 @@ function Composer() {
     local.sync()
   }, [draft, local, compact, hideEditor, state.phase, action?.kind])
   useLayoutEffect(() => {
-    if (voice.expanded || problem || note || manual?.review || action?.review) return
+    if (voice.expanded || problem || notice || manual?.review || action?.review) return
     const root = card.current!
     const area = field()
     // Measure the same field at its single-row width, including any new selection tools.
@@ -137,7 +150,7 @@ function Composer() {
     resize.observe(root.querySelector('.activity')!)
     window.addEventListener('resize', measure)
     return () => { resize.disconnect(); window.removeEventListener('resize', measure) }
-  }, [draft, voice.expanded, problem, note, manual?.review, action?.review, action?.kind, name, language])
+  }, [draft, voice.expanded, problem, notice, manual?.review, action?.review, action?.kind, name, language])
   useLayoutEffect(() => {
     if (voice.expanded || (action && action.kind !== 'selection')) local.clear()
   }, [local, action, voice.expanded])
@@ -220,7 +233,8 @@ function Composer() {
       setPendingClose(false)
       const area = field()
       const end = area.value.length
-      area.setSelectionRange(end, end)
+      // Typing or dictating replaces a draft that was already posted.
+      area.setSelectionRange(postedRef.current ? 0 : end, end)
       if (forceDictate) {
         if (!marking.current && !submitting.current && current.current.available
           && !current.current.busy && !current.current.expanded) {
@@ -250,7 +264,7 @@ function Composer() {
   }
   async function more() {
     const command = await native<string>('menu', { paste: t.paste, close: t.close, merge: t.merge,
-      ready: `${t.ready} · ⇧⌘D ${voice.messages.start}`, sample: t.sample, copy: t.copy, empty: !read().trim() })
+      ready: `${ready} · ⇧⌘D ${voice.messages.start}`, sample: t.sample, copy: t.copy, empty: !read().trim() })
     if (command === 'copy') void native('copy', { text: read() })
     if (command === 'merge') merge()
     if (command === 'sample' && !read()) replace(t.sample, { start: 0, end: 0 })
@@ -260,13 +274,15 @@ function Composer() {
     submitting.current = true
     setSending(true)
     try {
-      const applied = await native<boolean>('insert', { text: draft, generation })
-      if (!applied || marking.current || read() !== draft) return false
+      const outcome = await native<Outcome | null>('insert', { text: draft, generation })
+      if (!outcome || marking.current || read() !== draft) return false
       current.current.clearAction()
       local.clear()
+      hint('')
+      setPosted(outcome === 'posted')
+      if (outcome === 'posted') return true
       field().value = ''
       setDraft('')
-      hint('')
       field().focus({ preventScroll: true })
       return true
     } finally {
@@ -276,8 +292,9 @@ function Composer() {
   }
   async function submitOrBeep() {
     if (submitting.current) return
-    if (!read().trim()) { void native('close'); return }
-    if (generation <= 0 || busy || marking.current || composing || read() !== draft) {
+    // A shortcut never repeats an unconfirmed insertion. Enter can, with the notice in view.
+    if (!read().trim() || posted) { void native('close'); return }
+    if (!canInsert || marking.current || read() !== draft) {
       void native('beep')
       return
     }
@@ -341,7 +358,7 @@ function Composer() {
         tabIndex={hideEditor ? -1 : undefined}
         autoCorrect="off" autoCapitalize="off" autoComplete="off" onInput={() => {
           openEpoch.current += 1
-          if (!replacing.current) { setPendingClose(false); setDraft(read()); hint('') }
+          if (!replacing.current) { setPendingClose(false); setDraft(read()); setPosted(false); hint('') }
         }}
         onBlur={() => { returnKey.current = null }}
         onCompositionStart={() => { openEpoch.current += 1; setPendingClose(false); returnKey.current = null; marking.current = true; setComposing(true) }}
@@ -366,18 +383,18 @@ function Composer() {
       <span>{t[problem]}</span>
       {problem === 'permission' && <button onClick={() => void native('permission')}>{t.settings}</button>}
       {present && <button onClick={() => void native('copy', { text: read() })}>{t.copy}</button>}
-    </div> : note && <div className="note" role="status">{t[note]}</div>}
+    </div> : notice && <div className="note" role="status" data-notice={notice}>{t[notice]}</div>}
     <div className="tools">
       {voice.expanded ? state.phase === 'recording' ? <CaptureRow voice={voice} /> : <VoiceActivity voice={voice} /> : <>
         <button className="round" aria-label={t.more} title={t.more} data-action="more" onMouseDown={e => e.preventDefault()} onClick={more}><Plus size={18} /></button>
         <div className="space" />
-        {name && <bdi className="destination" title={name}>{name}</bdi>}
+        {name && <bdi className="destination" title={destination}>{destination}</bdi>}
         <div className="activity">
           <VoiceTrigger voice={localActive ? { ...voice, state: { phase: 'idle', action: manual },
             toggleEdit: local.toggle, review: local.review, apply: local.apply } : voice} />
         </div>
       </>}
-      <button className="round send" aria-label={t.insert} title={`${name || t.insert} · ${t.ready}`} data-action="insert"
+      <button className="round send" aria-label={t.insert} title={`${destination || t.insert} · ${ready}`} data-action="insert"
         onMouseDown={e => e.preventDefault()} disabled={!canInsert} onClick={submit}><Up size={16} /></button>
     </div>
   </main>

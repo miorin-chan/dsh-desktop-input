@@ -49,6 +49,7 @@ enum TriggerRole: String {
     private(set) var generation = 0
     private(set) var beeps = 0
     private var destination: Destination?
+    private var wechatCompat = false
     private var returningFocus = false
     private var pendingWarning: DeliveryProblem?
     private(set) var active = false
@@ -106,6 +107,14 @@ enum TriggerRole: String {
         switch event {
         case "locale": signal("locale", (value as? String) ?? NSNull())
         case "autoDictate": if let enabled = value as? Bool { signal("autoDictate", enabled) }
+        case "wechatCompat":
+            guard let enabled = value as? Bool else { return }
+            wechatCompat = enabled
+            // Turning the setting off also withdraws a target captured under it.
+            if !enabled, destination?.route == .window {
+                destination = nil
+                publish(.unsupported)
+            }
         case "shortcuts":
             if let dict = value as? [String: Any],
                let toggle = dict["toggle"] as? [String],
@@ -126,27 +135,32 @@ enum TriggerRole: String {
     }
     private func publish(_ problem: DeliveryProblem? = nil) {
         signal("binding", ["generation": destination == nil ? 0 : generation,
-                           "name": destination?.name ?? "", "problem": problem?.rawValue ?? ""] as [String: Any])
+                           "name": destination?.name ?? "", "problem": problem?.rawValue ?? "",
+                           "compatible": destination?.route == .window] as [String: Any])
     }
-    @discardableResult func commit(_ text: String, generation expected: Int) async -> Bool {
+    private func capture() throws -> Destination {
+        if let test { return try test.capture(wechatCompat: wechatCompat) }
+        return try Destination.capture(wechatCompat: wechatCompat)
+    }
+    @discardableResult func commit(_ text: String, generation expected: Int) async -> Destination.Outcome? {
         guard active, generation == expected, let target = destination,
-              test != nil || panel.isKeyWindow, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+              test != nil || panel.isKeyWindow, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         destination = nil
-        if target.returnFocus {
+        if target.route != .inPlace {
             returningFocus = true
             panel.orderOut(nil)
         }
         defer { returningFocus = false }
         do {
             try await target.insert(text)
-            return generation == expected
+            return generation == expected ? target.outcome : nil
         } catch {
             if generation == expected {
                 let problem = error as? DeliveryProblem ?? .uncertain
                 if returningFocus, NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
                     if problem == .uncertain { pendingWarning = problem }
                     hide()
-                    return false
+                    return nil
                 }
                 publish(problem)
                 if returningFocus {
@@ -155,7 +169,7 @@ enum TriggerRole: String {
                     signal("focus")
                 }
             }
-            return false
+            return nil
         }
     }
     private func position(in screen: NSRect) {
@@ -202,9 +216,7 @@ enum TriggerRole: String {
         }
         if role == .dictation && pendingWarning == nil {
             let captured: Destination
-            do {
-                if let test { captured = try test.capture() } else { captured = try Destination.capture() }
-            } catch {
+            do { captured = try capture() } catch {
                 beep()
                 return
             }
@@ -230,7 +242,7 @@ enum TriggerRole: String {
                 pendingWarning = nil
                 throw warning
             }
-            if let test { destination = try test.capture() } else { destination = try Destination.capture() }
+            destination = try capture()
             publish()
         } catch {
             destination = nil
@@ -382,11 +394,11 @@ enum TriggerRole: String {
         case "beep": beep()
         case "drag": if let event = NSApp.currentEvent, event.type == .leftMouseDown { panel.performDrag(with: event) }
         case "insert":
-            guard let generation = params["generation"] as? Int, let text = params["text"] as? String else { reply(false, nil); return }
+            guard let generation = params["generation"] as? Int, let text = params["text"] as? String else { reply(NSNull(), nil); return }
             Task { @MainActor in
-                let inserted = await commit(text, generation: generation)
-                reply(inserted, nil)
-                if inserted { hide() }
+                let outcome = await commit(text, generation: generation)
+                reply(outcome?.rawValue ?? NSNull(), nil)
+                if outcome != nil { hide() }
             }
             return
         case "permission" where test == nil && !AXIsProcessTrusted():

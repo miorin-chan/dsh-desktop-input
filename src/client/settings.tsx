@@ -51,6 +51,7 @@ export interface SettingsInjected {
   readonly writeShortcuts: (shortcuts: string[]) => Promise<boolean>
   readonly writeDictationShortcuts: (shortcuts: string[]) => Promise<boolean>
   readonly writeAutoDictate: (autoDictate: boolean) => Promise<boolean>
+  readonly writeWechatCompat: (wechatCompat: boolean) => Promise<boolean>
   readonly setRecording?: (active: boolean) => void
   readonly hooks: { readonly preferences: ConfigForm<Preferences> }
 }
@@ -58,9 +59,37 @@ export interface SettingsInjected {
 type SettingsProps = PropsRuntime<typeof SETTINGS> & PropsLocale<typeof NS> & InjectFace<SettingsInjected>
 type ShortcutTarget = 'shortcuts' | 'dictationShortcuts'
 
-/** Plugin page settings for toggle shortcuts, dictation shortcuts, and automatic dictation on open. */
+type Feedback = (active: boolean, saving?: boolean, failed?: boolean) => { text: string; tone: ReturnType<typeof knobsFeedbackTone> } | undefined
+
+function SwitchRow({ title, hint, value, write, disabled, feedbackOf }: {
+  readonly title: string
+  readonly hint: string
+  readonly value: boolean
+  readonly write: (value: boolean) => Promise<boolean>
+  readonly disabled: boolean
+  readonly feedbackOf: Feedback
+}) {
+  const save = useKnobSave(write)
+  const description = useId()
+  const saving = save.pending !== undefined
+  const checked = save.pending ?? value
+  const blocked = disabled || saving
+  const toggle = () => { if (!blocked) void save.commit(!checked) }
+  return (
+    <KnobRow
+      title={title}
+      onTitleClick={blocked ? undefined : toggle}
+      description={hint}
+      descriptionId={description}
+      feedback={feedbackOf(!disabled, saving, save.failed)}
+      control={<Switch label={title} checked={checked} onChange={toggle} disabled={blocked} describedBy={description} />}
+    />
+  )
+}
+
+/** Plugin page settings for shortcuts, automatic dictation on open, and WeChat compatibility mode. */
 export function Settings({
-  view, t, writeShortcuts, writeDictationShortcuts, writeAutoDictate, setRecording, usePreferences,
+  view, t, writeShortcuts, writeDictationShortcuts, writeAutoDictate, writeWechatCompat, setRecording, usePreferences,
 }: SettingsProps) {
   const { status, writable, value } = usePreferences((form: ConfigFormSnapshot<Preferences>) => form)
   const shortcutsOk = useRef(false)
@@ -75,23 +104,18 @@ export function Settings({
     dictationOk.current = await writeDictationShortcuts(next)
     return dictationOk.current
   })
-  const saveAuto = useKnobSave(writeAutoDictate)
   const shortcutsDescription = useId()
   const dictationDescription = useId()
-  const autoDescription = useId()
   const [recordingTarget, setRecordingTarget] = useState<ShortcutTarget | null>(null)
   const [needModifierTarget, setNeedModifierTarget] = useState<ShortcutTarget | null>(null)
 
   const shortcutsSaving = saveShortcuts.pending !== undefined || saveDictation.pending !== undefined
-  const autoSaving = saveAuto.pending !== undefined
   const baseDisabled = status !== 'ready' || !writable
   const shortcutsDisabled = baseDisabled || shortcutsSaving
-  const autoDisabled = baseDisabled || autoSaving
   const { shortcuts, dictationShortcuts } = normalizeShortcutPair(
     saveShortcuts.pending ?? value?.shortcuts,
     saveDictation.pending ?? value?.dictationShortcuts,
   )
-  const checked = saveAuto.pending ?? (value?.autoDictate ?? false)
 
   const commitGroup = async (target: ShortcutTarget, next: string[]) => {
     setRecordingTarget(null)
@@ -158,8 +182,7 @@ export function Settings({
 
   if (view !== 'page') return null
 
-  const toggleAuto = () => { if (!autoDisabled) void saveAuto.commit(!checked) }
-  const feedbackOf = (active: boolean, saving = false, failed = false) => {
+  const feedbackOf: Feedback = (active, saving = false, failed = false) => {
     const key = active ? knobsFeedbackKey({ status, writable, saving, failed }) : undefined
     return key && { text: t(key), tone: knobsFeedbackTone(key) }
   }
@@ -253,14 +276,10 @@ export function Settings({
     <KnobsPanel scope={PACKAGE} heading={t('heading')} styles={SHORTCUT_CSS} feedback={feedbackOf(baseDisabled)}>
       {renderShortcutRow('shortcuts')}
       {renderShortcutRow('dictationShortcuts')}
-      <KnobRow
-        title={t('autoDictate')}
-        onTitleClick={autoDisabled ? undefined : toggleAuto}
-        description={t('autoDictateHint')}
-        descriptionId={autoDescription}
-        feedback={feedbackOf(!baseDisabled, autoSaving, saveAuto.failed)}
-        control={<Switch label={t('autoDictate')} checked={checked} onChange={toggleAuto} disabled={autoDisabled} describedBy={autoDescription} />}
-      />
+      <SwitchRow title={t('autoDictate')} hint={t('autoDictateHint')} value={value?.autoDictate ?? false}
+        write={writeAutoDictate} disabled={baseDisabled} feedbackOf={feedbackOf} />
+      <SwitchRow title={t('wechatCompat')} hint={t('wechatCompatHint')} value={value?.wechatCompat ?? false}
+        write={writeWechatCompat} disabled={baseDisabled} feedbackOf={feedbackOf} />
     </KnobsPanel>
   )
 }

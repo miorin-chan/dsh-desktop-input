@@ -118,7 +118,10 @@ runtime.setRefinementPlan(async (_, signal) => {
   }
 })
 
-export type Destination = { generation: number; name: string; problem: '' | 'permission' | 'unsupported' | 'protected' | 'changed' | 'uncertain' | 'manual' }
+/** A `posted` draft reached the app without proof that it was inserted. */
+export type Outcome = 'inserted' | 'posted'
+/** A `compatible` destination confirms only the window and accepts a single line. */
+export type Destination = { generation: number; name: string; compatible: boolean; problem: '' | 'permission' | 'unsupported' | 'protected' | 'changed' | 'uncertain' | 'manual' }
 export function listen(
   binding: (value: Destination) => void,
   hide: () => void,

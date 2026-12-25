@@ -4,11 +4,12 @@ import z from '@deepseek-ai/schemastery'
 import { Config } from '../index.js'
 import { DEFAULT_DICTATION_SHORTCUTS, DEFAULT_SHORTCUTS, MAX_SHORTCUTS } from '../src/shortcut.ts'
 
-test('autoDictate, shortcuts, and dictationShortcuts use expected defaults and accept valid updates', () => {
-  for (const input of [undefined, {}, { autoDictate: true }, { autoDictate: false }]) {
+test('switches, shortcuts, and dictationShortcuts use expected defaults and accept valid updates', () => {
+  for (const input of [undefined, {}, { autoDictate: true }, { wechatCompat: true }]) {
     const result = Config['~standard'].validate(input)
     assert.equal(result.issues, undefined)
     assert.equal(result.value.autoDictate.get(), input?.autoDictate ?? false)
+    assert.equal(result.value.wechatCompat.get(), input?.wechatCompat ?? false)
     assert.deepEqual(result.value.shortcuts.get(), [...DEFAULT_SHORTCUTS])
     assert.deepEqual(result.value.dictationShortcuts.get(), [...DEFAULT_DICTATION_SHORTCUTS])
   }
@@ -37,11 +38,13 @@ test('autoDictate, shortcuts, and dictationShortcuts use expected defaults and a
   assert.throws(() => rehydrated({ dictationShortcuts: ['Shift+A'] }))
 })
 
-test('invalid autoDictate, shortcuts, and dictationShortcuts values are rejected at their fields', () => {
-  for (const autoDictate of ['false', 0, {}]) {
-    const result = Config['~standard'].validate({ autoDictate })
-    assert.equal(result.value, undefined)
-    assert.ok(result.issues.some(issue => issue.path?.includes('autoDictate')))
+test('invalid switches, shortcuts, and dictationShortcuts values are rejected at their fields', () => {
+  for (const field of ['autoDictate', 'wechatCompat']) {
+    for (const value of ['false', 0, {}]) {
+      const result = Config['~standard'].validate({ [field]: value })
+      assert.equal(result.value, undefined)
+      assert.ok(result.issues.some(issue => issue.path?.includes(field)))
+    }
   }
   const invalidLists = [
     ['Space'],

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -12,7 +12,7 @@ const mac = process.platform === 'darwin'
 
 // Boot the bundle's actual patch with the DSH Loader in a private directory. Only the launcher's
 // profile facts are supplied by the fixture. No running Desktop or user profile is needed.
-async function fixture(t, name, setup?) {
+async function fixture(t, name, setup?, bundle = root) {
   const base = await realpath(tmpdir())
   const home = await mkdtemp(join(base, 'dsh-input-test-'))
   const dir = join(home, 'profiles', name)
@@ -30,7 +30,7 @@ async function fixture(t, name, setup?) {
   })
   const scope = join(dir, 'node_modules', '@miorin')
   await mkdir(scope, { recursive: true })
-  await symlink(root, join(scope, 'dsh-desktop-input'), 'junction')
+  await symlink(bundle, join(scope, 'dsh-desktop-input'), 'junction')
   await writeFile(config, '[]\n')
   const events = []
   const profile = { name, home, dir, cwd: home, installAnchor: config, overlayPaths: [],
@@ -65,6 +65,25 @@ test('WebKit dictation, waveform, refinement and single-use Mac destination', { 
   const output = execFileSync(join(root, 'bin/desktop-input'), [join(root, 'bin/panel.js'), '--self-test'],
     { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' })
   assert.equal(output.trim(), 'PASS')
+})
+
+test('switch changes reach a running helper once each', { skip: !mac }, async t => {
+  // The built Host is self-contained, so a copy can own a helper that only records its input.
+  const bundle = await mkdtemp(join(await realpath(tmpdir()), 'dsh-input-bundle-'))
+  t.after(() => rm(bundle, { recursive: true }))
+  for (const file of ['package.json', 'index.js', 'cordis.patch.yml']) await copyFile(join(root, file), join(bundle, file))
+  await mkdir(join(bundle, 'bin'))
+  const helper = join(bundle, 'bin/desktop-input')
+  await writeFile(helper, '#!/bin/sh\nprintf "READY\\n"\nexec cat > "$0.log"\n', { mode: 0o755 })
+  const { entry } = await fixture(t, 'desktop', undefined, bundle)
+  const received = async () => (await readFile(`${helper}.log`, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+    .filter(({ event }) => event === 'autoDictate' || event === 'wechatCompat')
+  const initial = [{ event: 'autoDictate', value: false }, { event: 'wechatCompat', value: false }]
+  await t.waitFor(async () => assert.deepEqual(await received(), initial), { timeout: 5000 })
+  await entry.update({ config: { wechatCompat: true } })
+  await entry.update({ config: { wechatCompat: true, autoDictate: true } })
+  await t.waitFor(async () => assert.deepEqual(await received(),
+    [...initial, { event: 'wechatCompat', value: true }, { event: 'autoDictate', value: true }]), { timeout: 5000 })
 })
 
 test('desktop disable, re-enable and shutdown each join the native process', { skip: !mac }, async t => {

@@ -9,11 +9,13 @@ import WebKit
     private var delivered: [String] = []
     private var captureError: DeliveryProblem?
     private var insertionError: DeliveryProblem?
-    private var returnFocus = false
+    private var route = Destination.Route.inPlace
+    private var wechat = false
     private var catalogReady = true
-    func capture() throws -> Destination {
+    func capture(wechatCompat: Bool) throws -> Destination {
         if let captureError { throw captureError }
-        return Destination(name: "TextEdit", pid: 0, returnFocus: returnFocus) { [self] text in
+        if wechat && !wechatCompat { throw DeliveryProblem.unsupported }
+        return Destination(name: wechat ? "WeChat" : "TextEdit", pid: 0, route: wechat ? .window : route) { [self] text in
             if let insertionError { throw insertionError }
             delivered.append(text)
         }
@@ -174,6 +176,20 @@ import WebKit
             do { _ = try TextEvents(invalid); fail("Unsafe text event accepted") } catch DeliveryProblem.manual {}
         }
     }
+    private func checkWeChatTarget() throws {
+        _ = try TextEvents(singleLine: "中文📝 one line")
+        for invalid in ["第一行\n第二行", "行尾\n", "a\tb", "a\u{85}b", "a\u{2028}b", "a\u{2029}b"] {
+            do { _ = try TextEvents(singleLine: invalid); fail("Line break accepted for WeChat") } catch DeliveryProblem.manual {}
+        }
+        guard WindowTarget.supports("com.tencent.xinWeChat", wechatCompat: true) else { fail("WeChat mode unavailable") }
+        for (identifier, enabled) in [("com.tencent.xinWeChat", false), ("com.tdesktop.Telegram", true),
+                                      ("com.tencent.xinWeChat.helper", true), (nil, true)] as [(String?, Bool)] {
+            guard !WindowTarget.supports(identifier, wechatCompat: enabled) else { fail("Window-only target accepted for \(identifier ?? "nil")") }
+        }
+        guard [nil, kAXWindowRole].allSatisfy(WindowTarget.hidesControls),
+              ![kAXTextAreaRole, kAXListRole].contains(where: WindowTarget.hidesControls)
+        else { fail("Readable WeChat controls bypassed the regular checks") }
+    }
     private func checkShortcuts() throws {
         for raw in ["Dictation", "Control+Option+Space", "Option+Space", "F5", "F13", "Shift+Command+Return", "Control+Slash"] {
             guard ShortcutSpec.parse(raw) != nil else { fail("Rejected valid shortcut: \(raw)") }
@@ -205,6 +221,7 @@ import WebKit
         do {
             try checkMeter()
             try checkDSHInput()
+            try checkWeChatTarget()
             try checkShortcuts()
             input.open()
             try await act("""
@@ -277,7 +294,7 @@ import WebKit
             try await act("enter({})")
             try await expect("area.value === '' && document.activeElement === area && innerHeight === 50")
             input.open()
-            guard await !input.commit("duplicate", generation: firstGeneration), delivered == ["打开 DSH 的 API。"] else { fail("Duplicate delivery") }
+            guard await input.commit("duplicate", generation: firstGeneration) == nil, delivered == ["打开 DSH 的 API。"] else { fail("Duplicate delivery") }
             try await act("set('下一句。')")
             try await expect("!q('[data-action=insert]').disabled && q('.destination').textContent === 'TextEdit'")
             try await act("key('keydown',{}); key('keydown',{repeat:true})")
@@ -385,7 +402,7 @@ import WebKit
             try await expect("q('[data-problem=uncertain]') && area.value === '保留草稿'")
             // The fixture PID never owns the foreground. A warning after focus
             // returns elsewhere must survive until the next explicit opening.
-            returnFocus = true
+            route = .refocus
             input.open()
             try await expect("!q('[data-action=insert]').disabled")
             try await act("enter({})")
@@ -397,7 +414,7 @@ import WebKit
             // Auto-dictation on open: starts on an empty ready panel, skips kept drafts,
             // unready speech providers, protected targets, and when disabled.
             insertionError = nil
-            returnFocus = false
+            route = .inPlace
             captureError = nil
             catalogReady = true
             input.panel.close()
@@ -575,6 +592,66 @@ import WebKit
             guard input.active else { fail("Escape clearing restored draft closed panel") }
             try await act("esc()")
             guard !input.active else { fail("Final Escape on empty draft did not close panel") }
+            // WeChat mode: refused until enabled, blocks line breaks, keeps the posted draft for review,
+            // and never repeats it through the toggle key.
+            func configure(_ enabled: Bool) { input.pipe.receive(Data("{\"event\":\"wechatCompat\",\"value\":\(enabled)}".utf8)) }
+            delivered.removeAll()
+            wechat = true
+            try await act("set('')")
+            input.trigger(.toggle)
+            try await expect("q('[data-problem=unsupported]')")
+            input.hide()
+            configure(true)
+            input.trigger(.toggle)
+            try await expect("!q('[data-problem]') && q('.destination').textContent === 'WeChat · 兼容上屏'")
+            try await act("set('第一行\\n第二行')")
+            try await expect("q('[data-notice=multiline]') && q('[data-action=insert]').disabled")
+            let beepMultiline = input.beeps
+            input.trigger(.toggle)
+            try await Task.sleep(for: .milliseconds(80))
+            guard input.beeps == beepMultiline + 1, input.active, delivered.isEmpty else { fail("Multiline draft left the WeChat panel") }
+            try await act("set('在吗')")
+            try await expect("!q('[data-notice]') && !q('[data-action=insert]').disabled")
+            try await snapshot("wechat")
+            input.trigger(.toggle)
+            try await expectDelivered(["在吗"])
+            try await expect("area.value === '在吗' && !area.readOnly && q('[data-notice=posted]')")
+            guard !input.active else { fail("WeChat insertion kept the panel open") }
+            input.trigger(.toggle)
+            try await expect("!q('[data-action=insert]').disabled && area.selectionStart === 0 && area.selectionEnd === 2")
+            try await expect("innerHeight === q('main').offsetHeight && innerHeight > 50")
+            try await snapshot("wechat-posted")
+            input.trigger(.toggle)
+            try await Task.sleep(for: .milliseconds(80))
+            guard !input.active, delivered == ["在吗"] else { fail("Toggle repeated a posted draft: \(delivered)") }
+            input.trigger(.dictation)
+            try await expect("q('.wave')")
+            input.trigger(.dictation)
+            try await expect("q('[data-voice-activity=transcribing]')")
+            try await recognize()
+            try await expect("area.value === '打开 D S H 的 A P I。' && !q('[data-notice]')")
+            input.trigger(.toggle)
+            try await expectDelivered(["在吗", "打开 D S H 的 A P I。"])
+            try await expect("q('[data-notice=posted]') && !area.readOnly")
+            input.trigger(.toggle)
+            try await expect("!q('[data-action=insert]').disabled")
+            try await act("enter({})")
+            try await expectDelivered(["在吗", "打开 D S H 的 A P I。", "打开 D S H 的 A P I。"])
+            try await expect("!area.readOnly")
+            // Turning the setting off withdraws an open target. Other apps then clear the draft as before.
+            input.trigger(.toggle)
+            try await expect("!q('[data-action=insert]').disabled")
+            configure(false)
+            try await expect("q('[data-problem=unsupported]') && q('[data-action=insert]').disabled")
+            input.hide()
+            wechat = false
+            try await act("set('普通应用')")
+            input.trigger(.toggle)
+            try await expect("!q('[data-action=insert]').disabled && q('.destination').textContent === 'TextEdit'")
+            delivered.removeAll()
+            input.trigger(.toggle)
+            try await expectDelivered(["普通应用"])
+            try await expect("area.value === ''")
             guard !Destination.allowed("com.apple.Terminal"),
                   !Destination.allowed("com.microsoft.rdc.macos"), Destination.allowed("com.apple.TextEdit") else { fail("Target safety") }
             print("PASS")
