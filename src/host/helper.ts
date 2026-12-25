@@ -101,7 +101,7 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
     }
     if (pending.has(id)) return fail('duplicate request')
     if (!services || pending.size >= maxPending || Object.keys(request).length !== 3
-      || (method !== 'catalog' && method !== 'transcribe' && method !== 'plan' && method !== 'polish')
+      || (method !== 'catalog' && method !== 'transcribe' && method !== 'postProcess' && method !== 'plan' && method !== 'polish')
       || !params || typeof params !== 'object' || Array.isArray(params)) return reply(id)
 
     const controller = new AbortController()

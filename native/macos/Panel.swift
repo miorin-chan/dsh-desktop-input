@@ -420,7 +420,7 @@ enum TriggerRole: String {
             capturing = false
             do { reply(try mic.stop().base64EncodedString(), nil) } catch { reply(nil, "empty") }
             return
-        case "catalog", "transcribe", "plan", "polish": pipe.request(id: id, method: method, params: params, reply: reply); return
+        case "catalog", "transcribe", "plan", "polish", "postProcess": pipe.request(id: id, method: method, params: params, reply: reply); return
         default: reply(nil, "invalid"); return
         }
         reply(true, nil)

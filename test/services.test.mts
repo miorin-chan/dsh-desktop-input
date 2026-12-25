@@ -165,6 +165,7 @@ function setupRefine() {
 
 test('only the requested passage crosses the fixed in-process route; no ambient session or workspace', async () => {
   const { call, plugin, requests, body } = setupRefine()
+  assert.deepEqual(await call('postProcess'), { smartOmitPeriod: false, sentenceSeparator: 'inline' })
   assert.deepEqual(await call('plan'), { revision: 7, automatic: false, termsEnabled: false, model: 'test / engine' })
   const trace = { original: body.text, output: 'DSH', steps: [], aborted: false }
   plugin.polish = async request => {
@@ -175,13 +176,20 @@ test('only the requested passage crosses the fixed in-process route; no ambient 
   assert.deepEqual(await call('polish', body), { status: 'polished', text: 'DSH', trace,
     items: [{ before: 'D S H', after: 'DSH' }], termCount: 0, exampleCount: 0 })
   assert.deepEqual(requests.at(-1), ['POST', '/api/dictation-refine/polish'])
+  plugin.polish = async request => {
+    assert.deepEqual(await request.json(), { ...body, selection: true })
+    return Response.json({ status: 'polished', text: 'DSH', items: [{ before: 'D S H', after: 'DSH' }] })
+  }
+  assert.equal((await call('polish', { ...body, selection: true })).status, 'polished')
 })
 
 test('unknown calls, oversized text and unrelated fields never enter the router', async () => {
   const { call, requests, body } = setupRefine()
   for (const [method, params] of [
-    ['fetch', {}], ['plan', { url: 'https://example.invalid' }], ['catalog', { sessionId: '1' }],
+    ['fetch', {}], ['plan', { url: 'https://example.invalid' }], ['postProcess', { url: 'https://example.invalid' }],
+    ['catalog', { sessionId: '1' }],
     ['polish', { ...body, workspaceId: 'workspace' }], ['polish', { ...body, sessionId: 'active' }],
+    ['polish', { ...body, selection: 'yes' }],
     ['polish', { ...body, trigger: 'always' }], ['polish', { ...body, revision: 0.5 }],
     ['polish', { ...body, text: ' ' }], ['polish', { ...body, text: 'x'.repeat(65_537) }],
     ['transcribe', { audioBase64: 'unchecked' }],
@@ -191,6 +199,7 @@ test('unknown calls, oversized text and unrelated fields never enter the router'
 
 test('missing services, raw mode, manual-only trigger or changed plan do not submit text', async () => {
   const missing = bridge({})
+  assert.equal(await missing('postProcess'), null)
   assert.equal(await missing('plan'), null)
   assert.equal((await missing('catalog')).ok, false)
   const { call, requests, body, state } = setupRefine()
@@ -198,6 +207,9 @@ test('missing services, raw mode, manual-only trigger or changed plan do not sub
   state.revision++
   assert.equal((await call('polish', body)).status, 'stale')
   state.preferences.mode = 'raw'
+  state.preferences.smartOmitPeriod = true
+  state.preferences.sentenceSeparator = 'newline'
+  assert.deepEqual(await call('postProcess'), { smartOmitPeriod: true, sentenceSeparator: 'newline' })
   assert.equal(await call('plan'), null)
   assert.equal(requests.some(([method]) => method === 'POST'), false)
 })

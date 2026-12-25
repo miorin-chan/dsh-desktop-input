@@ -22,6 +22,8 @@ import WebKit
     }
     private var token = 0
     private let transcript = "打开 D S H 的 A P I。"
+    private var transcriptOverride: String?
+    private var postProcess: Any = NSNull()
     private var automatic = false
     private var denied = false
     private var delayPolish = false
@@ -60,6 +62,7 @@ import WebKit
         case "stop": reply(Data(repeating: 0, count: 64).base64EncodedString(), nil)
         case "menu": reply("merge", nil)
         case "plan": reply(["revision": 1, "model": "spaced-acronyms", "automatic": automatic], nil)
+        case "postProcess": reply(postProcess, nil)
         case "transcribe": pending = reply
         case "polish":
             let text = data["text"] as! String
@@ -73,7 +76,9 @@ import WebKit
         for _ in 0..<80 {
             if let pending {
                 self.pending = nil
-                pending(["ok": true, "value": ["text": transcript]], nil)
+                let next = transcriptOverride ?? transcript
+                transcriptOverride = nil
+                pending(["ok": true, "value": ["text": next]], nil)
                 return
             }
             try await Task.sleep(for: .milliseconds(20))
@@ -675,6 +680,18 @@ import WebKit
             input.trigger(.toggle)
             try await expectDelivered(["打开 D S H 的 A P I。"])
             try await expect("area.value === '' && !area.readOnly && !q('.note')")
+            postProcess = ["smartOmitPeriod": true, "sentenceSeparator": "newline"]
+            transcriptOverride = "第一句。第二句。"
+            input.trigger(.dictation)
+            try await expect("q('.wave')")
+            input.trigger(.dictation)
+            try await expect("q('[data-voice-activity=transcribing]')")
+            try await recognize()
+            try await expect("area.value === '第一句。第二句。' && !q('.note')")
+            input.trigger(.toggle)
+            try await expectDelivered(["打开 D S H 的 A P I。", "第一句。第二句。"])
+            try await expect("area.value === '' && !area.readOnly && !q('.note')")
+            postProcess = NSNull()
             // Turning the setting off withdraws an open target. Other apps then insert as before.
             try await act("set('撤回')")
             input.trigger(.toggle)

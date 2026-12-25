@@ -1,5 +1,5 @@
 import { RecordingError, VoiceRuntime, type RefinementOutcome, type SpeechCatalog, type SpeechRemoteResult,
-  type VoiceRecordingHandle, type VoiceRefinement } from '@miorin/dsh-voice-dictation'
+  type VoicePostProcessOptions, type VoiceRecordingHandle, type VoiceRefinement } from '@miorin/dsh-voice-dictation'
 import { voiceMessages } from '@miorin/dsh-voice-dictation/react'
 import { labelsFor, resolveLanguage, type Labels, type Language } from './labels.js'
 
@@ -105,13 +105,21 @@ runtime.attach({
   transcribe: (params, signal) => native('transcribe', params, signal),
 })
 
+runtime.setPostProcessPlan(async signal => {
+  const prefs = await native<VoicePostProcessOptions | null>('postProcess', {}, signal)
+  if (!prefs || signal.aborted) return
+  return prefs
+})
+
 runtime.setRefinementPlan(async (_, signal) => {
   const plan = await native<Omit<VoiceRefinement, 'refine'> | null>('plan', {}, signal)
   if (!plan || signal.aborted) return
   return {
     ...plan, model: plan.model === 'spaced-acronyms' ? currentLabels().merge : plan.model,
-    async refine(text, stop, trigger) {
-      const result = await native<RefinementOutcome>('polish', { text, trigger, revision: plan.revision }, AbortSignal.any([signal, stop]))
+    async refine(text, stop, trigger, selection) {
+      const result = await native<RefinementOutcome>('polish',
+        { text, trigger, revision: plan.revision, ...(selection !== undefined ? { selection } : {}) },
+        AbortSignal.any([signal, stop]))
       if ('notice' in result && result.notice === 'skippedAcronyms') return { ...result, notice: currentLabels().skipped }
       return result
     },

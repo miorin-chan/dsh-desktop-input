@@ -113,12 +113,13 @@ AVFoundation 在串行队列中采集单声道 16 kHz PCM16，每 800 帧计算�
 音频只留在内存中，时长上限取服务设置与 120 秒中的较小值。
 取消、录音中失焦或设备中断都会丢弃音频。
 
-原生端用私有管道向 Host 请求 `catalog`、`transcribe`、`plan` 和 `polish`，按请求序号取消。
+原生端用私有管道向 Host 请求 `catalog`、`transcribe`、`postProcess`、`plan` 和 `polish`，按请求序号取消。
 查询 `catalog` 时，若所选 `host-local` 识别器处于 `standby`，Host 尽力而为地调用可选的 `prepare` 预热。
 转写前核对录音时与当前的服务、处理位置、语言和 WAV 格式。
 服务变化时不改投其他识别器。
+`postProcess` 通过进程内的 `/api/dictation-refine/plan` 读取语音输入后处理选项（保留原文时同样生效）。
 润色通过进程内的 `/api/dictation-refine/plan` 和 `/api/dictation-refine/polish` 使用现有插件，
-只提交版本、触发方式和本次听写或选中的文字。
+只提交版本、触发方式、可选的布尔 `selection`（用于选区润色）和本次听写或选中的文字。
 没有会话或工作区标识，模型不附带个人术语与例句。未启用润色时仍能转写和编辑。
 向本机应用写入定稿不经过 Host。
 

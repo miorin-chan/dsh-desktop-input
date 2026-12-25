@@ -81,6 +81,7 @@ function Composer() {
   }), setManual), [])
   const voice = useVoiceDictation({
     runtime, locale: language, scopeKey: 'desktop', editorRef: editor, disabled: composing || sending,
+    singleLine: compatible,
     getDraft: read, getRange: range, insertText: replace, onCancel: () => {
       setPendingClose(false)
       field().focus()

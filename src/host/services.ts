@@ -5,10 +5,11 @@ import {
 } from '@miorin/dsh-voice-dictation'
 
 type Params = Record<string, unknown>
+type PostProcess = { smartOmitPeriod: boolean; sentenceSeparator: 'inline' | 'newline' }
 type Plan = { revision: number; model: string; automatic: boolean; termsEnabled: boolean }
-type Passage = { revision: number; trigger: 'manual' | 'auto'; text: string }
-type Result = SpeechRemoteResult<SpeechCatalog | SpeechTranscript> | Plan | null | RefinementOutcome
-export type Services = (method: 'catalog' | 'transcribe' | 'plan' | 'polish', params: Params, signal: AbortSignal) => Promise<Result>
+type Passage = { revision: number; trigger: 'manual' | 'auto'; text: string; selection?: boolean }
+type Result = SpeechRemoteResult<SpeechCatalog | SpeechTranscript> | PostProcess | Plan | null | RefinementOutcome
+export type Services = (method: 'catalog' | 'transcribe' | 'postProcess' | 'plan' | 'polish', params: Params, signal: AbortSignal) => Promise<Result>
 
 // These optional services can be withdrawn and replaced while a recording is in progress.
 type SpeechSpec = { provider: { info: Pick<SpeechProviderView, 'id' | 'location'> }; language: string; audio: Uint8Array }
@@ -123,13 +124,16 @@ function speechBridge(ctx: Context) {
 }
 
 function passage(params: Params): Passage {
-  exact(params, 'revision', 'trigger', 'text')
-  const { revision, trigger, text } = params
+  const hasSelection = Object.hasOwn(params, 'selection')
+  if (hasSelection) exact(params, 'revision', 'trigger', 'text', 'selection')
+  else exact(params, 'revision', 'trigger', 'text')
+  const { revision, trigger, text, selection } = params
   if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0
-    || (trigger !== 'manual' && trigger !== 'auto') || typeof text !== 'string' || !text.trim() || text.length > 65_536) {
+    || (trigger !== 'manual' && trigger !== 'auto') || typeof text !== 'string' || !text.trim() || text.length > 65_536
+    || (hasSelection && typeof selection !== 'boolean')) {
     throw new TypeError('Invalid passage')
   }
-  return { revision, trigger, text }
+  return typeof selection === 'boolean' ? { revision, trigger, text, selection } : { revision, trigger, text }
 }
 
 // Only these two in-process routes are reachable. No network fallback, ambient session or workspace.
@@ -140,6 +144,17 @@ function route(connection: Connection, signal: AbortSignal, body?: Passage) {
     ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
   return connection.createSharedFetchHandler('/api').fetch(request, connection.browserPeer)
+}
+
+async function readPostProcess(connection: Connection, signal: AbortSignal): Promise<PostProcess | null> {
+  const response = await route(connection, AbortSignal.any([signal, AbortSignal.timeout(2000)]))
+  if (!response.ok) return null
+  const { revision, preferences: prefs } = await response.json()
+  if (!Number.isSafeInteger(revision) || revision < 0 || !prefs || typeof prefs !== 'object') return null
+  return {
+    smartOmitPeriod: prefs.smartOmitPeriod === true,
+    sentenceSeparator: prefs.sentenceSeparator === 'newline' ? 'newline' : 'inline',
+  }
 }
 
 async function readPlan(connection: Connection, signal: AbortSignal) {
@@ -189,6 +204,13 @@ export function createServices(ctx: Context): Services {
   return async (method, params, signal) => {
     signal.throwIfAborted()
     if (method === 'catalog' || method === 'transcribe') return speech(method, params, signal)
+    if (method === 'postProcess') {
+      exact(params)
+      const connection: Connection | undefined = ctx.get('connection')
+      const prefs = connection ? await readPostProcess(connection, signal).catch(() => null) : null
+      signal.throwIfAborted()
+      return prefs
+    }
     if (method !== 'plan' && method !== 'polish') throw new TypeError('Unknown request')
     const body = method === 'polish' ? passage(params) : exact(params)
     const connection: Connection | undefined = ctx.get('connection')
