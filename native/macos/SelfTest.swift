@@ -15,7 +15,7 @@ import WebKit
     func capture(compat: Bool) throws -> Destination {
         if let captureError { throw captureError }
         if hidden && !compat { throw DeliveryProblem.hidden }
-        return Destination(name: hidden ? "Canvas" : "TextEdit", pid: 0, route: hidden ? .window : route) { [self] text in
+        return Destination(name: hidden ? "Canvas With a Long App Name" : "TextEdit", pid: 0, route: hidden ? .window : route) { [self] text in
             if let insertionError { throw insertionError }
             delivered.append(text)
         }
@@ -629,7 +629,7 @@ import WebKit
             guard input.active else { fail("Escape clearing restored draft closed panel") }
             try await act("esc()")
             guard !input.active else { fail("Final Escape on empty draft did not close panel") }
-            // Compatibility mode: explained until enabled, blocks line breaks, keeps the posted draft for review,
+            // Hidden controls: explained until insertion is allowed, blocks line breaks, keeps the posted draft for review,
             // and never repeats it through the toggle key.
             func configure(_ enabled: Bool) { input.pipe.receive(Data("{\"event\":\"compatInsert\",\"value\":\(enabled)}".utf8)) }
             delivered.removeAll()
@@ -641,7 +641,7 @@ import WebKit
             input.hide()
             configure(true)
             input.trigger(.toggle)
-            try await expect("!q('[data-problem]') && q('.destination').textContent === 'Canvas · 兼容上屏'")
+            try await expect("!q('[data-problem]') && q('.destination').textContent === 'Canvas With a Long App Name · 未确认输入框'")
             try await act("set('第一行\\n第二行')")
             try await expect("q('[data-notice=multiline]') && q('[data-action=insert]').disabled")
             let beepMultiline = input.beeps
@@ -650,7 +650,9 @@ import WebKit
             guard input.beeps == beepMultiline + 1, input.active, delivered.isEmpty else { fail("Multiline draft left the panel") }
             try await act("set('在吗')")
             try await expect("!q('[data-notice]') && !q('[data-action=insert]').disabled")
-            try await snapshot("compatible")
+            // The long app name is cut, never the note after it.
+            try await expect("q('.destination bdi').scrollWidth > q('.destination bdi').clientWidth && q('.destination span').getBoundingClientRect().right <= q('.destination').getBoundingClientRect().right")
+            try await snapshot("unconfirmed")
             input.trigger(.toggle)
             try await expectDelivered(["在吗"])
             try await expect("area.value === '在吗' && !area.readOnly && q('[data-notice=posted]')")
@@ -658,7 +660,7 @@ import WebKit
             input.trigger(.toggle)
             try await expect("!q('[data-action=insert]').disabled && area.selectionStart === 0 && area.selectionEnd === 2")
             try await expect("innerHeight === q('main').offsetHeight && innerHeight > 50")
-            try await snapshot("compatible-posted")
+            try await snapshot("unconfirmed-posted")
             input.trigger(.toggle)
             try await Task.sleep(for: .milliseconds(80))
             guard !input.active, delivered == ["在吗"] else { fail("Toggle repeated a posted draft: \(delivered)") }

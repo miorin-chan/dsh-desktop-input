@@ -174,11 +174,11 @@ test('summary view renders nothing and page view toggles optimistically via swit
   assert.equal(toggle.disabled, false)
 })
 
-test('compatibility mode is off by default and saves without touching other settings', async t => {
+test('inserting without a detected text field is off by default and saves without touching other settings', async t => {
   const { writes, render } = activate(t)
   const page = await render('page', 'zh')
   const [auto, compat] = page.querySelectorAll('[role="switch"]')
-  assert.equal(compat.getAttribute('aria-label'), '兼容上屏')
+  assert.equal(compat.getAttribute('aria-label'), '识别不到输入框时仍然上屏')
   assert.equal(compat.getAttribute('aria-checked'), 'false')
   await React.act(async () => { compat.click() })
   assert.deepEqual(writes, [['compatInsert', true]])

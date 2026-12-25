@@ -87,7 +87,7 @@ function SwitchRow({ title, hint, value, write, disabled, feedbackOf }: {
   )
 }
 
-/** Plugin page settings for shortcuts, automatic dictation on open, and compatibility mode. */
+/** Plugin page settings for shortcuts, automatic dictation on open, and insertion without a detected text field. */
 export function Settings({
   view, t, writeShortcuts, writeDictationShortcuts, writeAutoDictate, writeCompatInsert, setRecording, usePreferences,
 }: SettingsProps) {

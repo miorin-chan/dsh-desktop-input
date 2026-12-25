@@ -3,7 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 
 enum DeliveryProblem: String, Error {
-    // `hidden` is an app that publishes no controls while compatibility mode is off.
+    // `hidden` is an app that publishes no controls while `compatInsert` is off.
     case permission, unsupported, hidden, protected, changed, uncertain, manual
 }
 

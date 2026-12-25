@@ -100,7 +100,7 @@ function Composer() {
   const localActive = !!manual && !action && !voice.expanded
   const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy' || manual?.kind === 'busy'
   const present = !!draft.trim()
-  const destination = compatible ? `${name} · ${t.compatible}` : name
+  const destination = compatible ? `${name} · ${t.unconfirmed}` : name
   const ready = compatible ? t.compatibleReady : t.ready
   const multiline = compatible && lineBreak.test(draft)
   const notice = multiline ? 'multiline' : posted ? 'posted' : note
@@ -150,7 +150,7 @@ function Composer() {
     resize.observe(root.querySelector('.activity')!)
     window.addEventListener('resize', measure)
     return () => { resize.disconnect(); window.removeEventListener('resize', measure) }
-  }, [draft, voice.expanded, problem, notice, manual?.review, action?.review, action?.kind, name, language])
+  }, [draft, voice.expanded, problem, notice, manual?.review, action?.review, action?.kind, name, compatible, language])
   useLayoutEffect(() => {
     if (voice.expanded || (action && action.kind !== 'selection')) local.clear()
   }, [local, action, voice.expanded])
@@ -388,7 +388,7 @@ function Composer() {
       {voice.expanded ? state.phase === 'recording' ? <CaptureRow voice={voice} /> : <VoiceActivity voice={voice} /> : <>
         <button className="round" aria-label={t.more} title={t.more} data-action="more" onMouseDown={e => e.preventDefault()} onClick={more}><Plus size={18} /></button>
         <div className="space" />
-        {name && <bdi className="destination" title={destination}>{destination}</bdi>}
+        {name && <div className="destination" title={destination}><bdi>{name}</bdi>{compatible && <span>{` · ${t.unconfirmed}`}</span>}</div>}
         <div className="activity">
           <VoiceTrigger voice={localActive ? { ...voice, state: { phase: 'idle', action: manual },
             toggleEdit: local.toggle, review: local.review, apply: local.apply } : voice} />

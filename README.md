@@ -42,15 +42,15 @@ The plugin never reads the entire document, simulates a send keystroke or pastes
 Drafts live in memory until you disable **Desktop input** or quit DSH.
 If the helper stops, re-enable the plugin.
 
-### Compatibility mode
+### When the text field can't be detected
 
-Some apps, such as WeChat, hide their text fields from macOS Accessibility.
+Some apps, such as WeChat, don't let the plugin see their text fields.
 Insertion is unavailable there by default, and the editor says why.
-Turn on **Compatibility mode** on the plugin detail page (off by default),
+Turn on **Insert even when the text field can't be detected** on the plugin detail page (off by default),
 click into the text field and open the editor.
-The plugin types a single-line draft at the app's current cursor.
-You still send the message yourself.
-The plugin recognizes these apps by whether the window exposes any controls, so other apps are unaffected.
+The plugin types a single-line draft at the cursor, and the editor shows **Field not confirmed** next to the app name.
+You still send the message yourself. The plugin recognizes these apps by itself, and other apps are unaffected:
+if you simply have not clicked into a text field, the editor still asks you to.
 Terminals and developer tools are excluded.
 
 The plugin can confirm only that the window is unchanged, not the cursor position,
