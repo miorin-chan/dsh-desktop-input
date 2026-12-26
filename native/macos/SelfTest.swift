@@ -345,8 +345,9 @@ import WebKit
             try await snapshot("quiet")
             let clock = ContinuousClock.now
             for i in 0..<(output == nil ? 3 : 80) {
-                // Meter samples only. No audio is generated or played.
-                let level = [0.007, 0.041, 0.09, 0.048, 0.065, 0.12, 0.18, 0.14, 0.07, 0.01, 0.002][i % 11]
+                // Reduced motion can sample just the first level of the 150 ms smoke test.
+                // Start above the noise floor. Keep the full envelope for snapshots.
+                let level = output == nil ? 0.09 : [0.007, 0.041, 0.09, 0.048, 0.065, 0.12, 0.18, 0.14, 0.07, 0.01, 0.002][i % 11]
                     * [0.04, 0.37, 1.1, 0.12, 0, 0.45, 0.71, 0.96, 0.16, 0.52][i / 8]
                 input.signal("level", ["token": token, "level": level])
                 try await Task.sleep(until: clock.advanced(by: .milliseconds(50 * (i + 1))), clock: .continuous)
