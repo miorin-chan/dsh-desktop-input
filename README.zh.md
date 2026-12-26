@@ -8,9 +8,13 @@
 
 ## 安装与授权
 
-使用安装了 Swift 6、Node.js 24 和 pnpm 的 Mac。
-源码链接 `../../packages/` 下三个本地开发包，先构建 `cs-ai-acronyms`、`text-morphisms` 和 `dsh-voice-dictation`。
-在本目录运行 `pnpm install --frozen-lockfile` 和 `npm run build`，再从 DSH 桌面版的 **插件 → 添加插件** 选择本目录。
+请在搭载 Apple 芯片的 Mac 上原生运行 DSH 桌面版。
+从 **插件 → 添加插件** 选择[本地构建](#开发验证)生成的完整 `desktop-input` 目录，包含 `node_modules`。
+链接后保留该目录。断网后仍可启动浮窗、打字和编辑，在线听写与润色需要对应服务。
+
+打开「桌面输入」详情页，查看浮窗是否就绪、权限和快捷键是否可用。
+组件缺失或不匹配时，详情页会列出所需组件和版本。请保留可选依赖并重新安装完整插件。
+在 DSH 中只需管理「桌面输入」这一个插件。
 
 写回其他应用需要 macOS 辅助功能权限。在 **系统设置 → 隐私与安全性 → 辅助功能** 中允许系统提示的项目。
 打字和本地合并缩写无需麦克风或模型。
@@ -73,6 +77,12 @@
 云端识别和模型润色可能产生费用。浮窗不关联聊天会话，不附带会话术语或例句。
 
 ## 开发验证
+
+准备 Swift 6、Node.js 24 和 pnpm，先构建 `../../packages/` 下的 `cs-ai-acronyms`、
+`text-morphisms` 和 `dsh-voice-dictation`。
+在本目录运行 `pnpm install --frozen-lockfile` 和 `npm run build`，即可在 DSH 中链接本目录。
+运行 `npm run pack:platform` 会在 `bin/delivery-*/` 下生成主包、平台包两个压缩包和预装依赖的 `desktop-input` 目录。
+复制目录时保留执行权限。
 
 在 DSH 开发环境中运行 `npm test` 和 `npm run check`。
 Mac 测试会短暂创建菜单栏图标，在隐藏窗口中操作 WebKit 编辑器。

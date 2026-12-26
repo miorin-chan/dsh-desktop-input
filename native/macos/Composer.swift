@@ -18,16 +18,38 @@ import WebKit
     root.addSubview(content)
 }
 
+struct Capabilities: Equatable {
+    let accessibility: Bool
+    let microphone: MicrophoneAccess
+    let shortcuts: ShortcutAvailability
+
+    func packet(since previous: Self?) -> [String: Any]? {
+        guard self != previous else { return nil }
+        let values: [String: Any] = ["accessibility": accessibility, "microphone": microphone.rawValue,
+                                     "shortcuts": shortcuts.rawValue]
+        if previous == nil {
+            return ["type": "ready", "protocol": 1, "backend": "appkit", "capabilities": values]
+        }
+        return ["type": "capabilities", "capabilities": values]
+    }
+}
+
 @MainActor final class HostPipe {
     typealias Reply = @MainActor (Any?, String?) -> Void
     var onEvent: (@MainActor (String, Any) -> Void)?
     private var pending: [Int: Reply] = [:]
+    private var reported: Capabilities?
     private let output = DispatchQueue(label: "desktop-input.out")
     private func write(_ object: [String: Any]) {
         guard var data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]) else { return }
         data.append(10)
         let packet = data
         output.async { FileHandle.standardOutput.write(packet) }
+    }
+    func report(_ capabilities: Capabilities) {
+        guard let packet = capabilities.packet(since: reported) else { return }
+        reported = capabilities
+        write(packet)
     }
     func request(id: Int, method: String, params: [String: Any], reply: @escaping Reply) {
         guard pending.count < 16, pending[id] == nil else { reply(nil, "unavailable"); return }

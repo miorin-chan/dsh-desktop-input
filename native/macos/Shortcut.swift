@@ -81,6 +81,15 @@ struct ShortcutBinding: Equatable {
     let role: ShortcutRole
 }
 
+enum ShortcutAvailability: String {
+    case available, limited, off
+
+    init(configured: Int, active: Int) {
+        if configured == 0 { self = .off }
+        else { self = active == configured ? .available : .limited }
+    }
+}
+
 enum TapDecision: Equatable {
     case passThrough
     case swallow(trigger: Bool)
@@ -93,10 +102,9 @@ enum TapDecision: Equatable {
 @MainActor final class InputShortcut {
     private static let signature: OSType = 0x44534849
     private static let dictationKeyCode: Int64 = 176
-    private static let trustNotification = NSNotification.Name("com.apple.accessibility.api")
 
     private let trigger: @MainActor (ShortcutRole) -> Void
-    private let onChange: @MainActor () -> Void
+    private let onTapDisabled: @MainActor () -> Void
     private var bindings: [ShortcutBinding] = []
     private var hotKeys: [UInt32: (ref: EventHotKeyRef, role: ShortcutRole)] = [:]
     private var registeredChordLabels = Set<String>()
@@ -105,12 +113,14 @@ enum TapDecision: Equatable {
     private var dictationKeyRole: ShortcutRole?
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
-    private var trustObserver: NSObjectProtocol?
     private(set) var activeLabels: [String] = []
+    var availability: ShortcutAvailability {
+        ShortcutAvailability(configured: bindings.count, active: activeLabels.count)
+    }
 
-    init(_ trigger: @escaping @MainActor (ShortcutRole) -> Void, onChange: @escaping @MainActor () -> Void = {}) {
+    init(_ trigger: @escaping @MainActor (ShortcutRole) -> Void, onTapDisabled: @escaping @MainActor () -> Void) {
         self.trigger = trigger
-        self.onChange = onChange
+        self.onTapDisabled = onTapDisabled
     }
 
     static func resolveBindings(toggle rawToggle: [String], dictation rawDictation: [String]) -> [ShortcutBinding] {
@@ -138,7 +148,7 @@ enum TapDecision: Equatable {
 
     func update(toggle rawToggle: [String], dictation rawDictation: [String]) {
         let next = Self.resolveBindings(toggle: rawToggle, dictation: rawDictation)
-        guard next != bindings else { refreshPermissions(); return }
+        guard next != bindings else { return }
         bindings = next
         unregisterChords()
         registeredChordLabels.removeAll()
@@ -160,29 +170,19 @@ enum TapDecision: Equatable {
             }
         }
         dictationKeyRole = bindings.first(where: { $0.spec == .dictation })?.role
-        if dictationKeyRole != nil { installTrustObserver() } else { removeTrustObserver() }
-        syncTap(notify: true)
     }
 
-    func refreshPermissions() {
-        syncTap(notify: true)
-    }
-
-    private func syncTap(notify: Bool) {
-        if dictationKeyRole != nil && AXIsProcessTrusted() {
+    func refreshPermissions(accessibility: Bool) {
+        if dictationKeyRole != nil && accessibility {
             installTap()
         } else {
             uninstallTap()
         }
-        let next = bindings.compactMap { binding -> String? in
+        activeLabels = bindings.compactMap { binding -> String? in
             switch binding.spec {
-            case .dictation: tap != nil ? binding.spec.label : nil
+            case .dictation: tap.map { CGEvent.tapIsEnabled(tap: $0) } == true ? binding.spec.label : nil
             case .chord(_, _, let label): registeredChordLabels.contains(label) ? label : nil
             }
-        }
-        if next != activeLabels {
-            activeLabels = next
-            if notify { onChange() }
         }
     }
 
@@ -213,34 +213,18 @@ enum TapDecision: Equatable {
         }
     }
 
-    private func installTrustObserver() {
-        guard trustObserver == nil else { return }
-        trustObserver = DistributedNotificationCenter.default().addObserver(
-            forName: Self.trustNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshPermissions() }
-        }
-    }
-
-    private func removeTrustObserver() {
-        guard let trustObserver else { return }
-        DistributedNotificationCenter.default().removeObserver(trustObserver)
-        self.trustObserver = nil
-    }
-
-    private func handleTapDisabled() {
-        if AXIsProcessTrusted(), let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-        else { refreshPermissions() }
-    }
-
     private func installTap() {
-        guard tap == nil else { return }
+        if let tap, CFMachPortIsValid(tap) {
+            if !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) }
+            return
+        }
+        uninstallTap()
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let owner = Unmanaged<InputShortcut>.fromOpaque(userInfo).takeUnretainedValue()
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                DispatchQueue.main.async { MainActor.assumeIsolated { owner.handleTapDisabled() } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { owner.onTapDisabled() } }
                 return Unmanaged.passUnretained(event)
             }
             switch InputShortcut.classifyDictationEvent(

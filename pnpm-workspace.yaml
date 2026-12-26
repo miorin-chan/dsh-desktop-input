@@ -3,3 +3,6 @@ allowBuilds:
   'esbuild@0.28.2': false
 minimumReleaseAgeExclude:
   - '@miorin/dsh-plugin-test-kit@0.1.1'
+# A checkout builds the matching package locally. Consumers use the exact registry version.
+overrides:
+  '@miorin/dsh-desktop-input-darwin-arm64': 'link:bin/darwin-arm64'

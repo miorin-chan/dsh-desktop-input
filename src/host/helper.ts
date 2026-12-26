@@ -1,19 +1,39 @@
 import { spawn } from 'node:child_process'
 import type { Logger } from '@deepseek-ai/cordis'
+import type { Target } from '../../platforms/targets.mjs'
+import { isCapabilities, type Capabilities, type HelperFailure } from '../status.ts'
 import type { Services } from './services.js'
 
 // A 4 MiB WAV expands to 5.34 MiB in base64. Bound both streams, including incomplete lines.
 const requestLimit = 6 * 1024 * 1024
 const responseLimit = 2 * 1024 * 1024
 const maxPending = 8
-const ready = Buffer.from('READY')
+const handshakeLimit = 1024
 
 export type Notify = (event: string, value: unknown) => void
 
+interface HelperOptions {
+  target: Target
+  startupMs?: number
+  shutdownMs?: number
+  services?: Services
+  onReady?: (notify: Notify) => (() => void) | void
+  onCapabilities?: (capabilities: Capabilities) => void
+  onFailure?: (reason: HelperFailure) => void
+}
+
 /** Keep the Host responsive while AppKit starts. The stdin pipe is also the parent's lifetime signal. */
 export function startHelper(executable: string, args: string[], log: Pick<Logger, 'info' | 'warn'>,
-  startupMs = 15_000, shutdownMs = 1_500, services?: Services, onReady?: (notify: Notify) => (() => void) | void) {
-  const child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'ignore'] })
+  { target, startupMs = 15_000, shutdownMs = 1_500, services, onReady, onCapabilities, onFailure }: HelperOptions) {
+  const launch = () => spawn(executable, args, { stdio: ['pipe', 'pipe', 'ignore'] })
+  let child: ReturnType<typeof launch>
+  try {
+    child = launch()
+  } catch {
+    onFailure?.('launch')
+    log.warn('Native input unavailable (%s). Check the build and re-enable to retry.', 'spawn error')
+    return async () => {}
+  }
   let state: 'starting' | 'ready' | 'closing' | 'closed' = 'starting'
   const isReady = () => state === 'ready'
   let cleanupReady: (() => void) | undefined
@@ -29,12 +49,15 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
     pending.clear()
   }
   let force: NodeJS.Timeout | undefined
-  const deadline = setTimeout(() => fail('startup timeout'), startupMs)
+  const deadline = setTimeout(() => fail('startup timeout', 'timeout'), startupMs)
   const closed = new Promise<void>(resolve => {
     child.once('close', (code, signal) => {
       clearTimeout(deadline)
       clearTimeout(force)
-      if (state !== 'closing') log.warn('Native input stopped unexpectedly (%s). Re-enable to retry.', signal ?? code)
+      if (state !== 'closing') {
+        log.warn('Native input stopped unexpectedly (%s). Re-enable to retry.', signal ?? code)
+        onFailure?.(state === 'starting' ? 'launch' : 'stopped')
+      }
       state = 'closed'
       dispose()
       resolve()
@@ -51,8 +74,9 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
     }
     return closed
   }
-  function fail(reason: string) {
+  function fail(reason: string, problem: HelperFailure = 'protocol') {
     if (state === 'closing' || state === 'closed') return
+    onFailure?.(problem)
     log.warn('Native input unavailable (%s). Check the build and re-enable to retry.', reason)
     void stop()
   }
@@ -80,19 +104,26 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
   }
 
   function dispatch(line: Buffer) {
+    let request
+    try { request = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line)) }
+    catch { return fail(state === 'starting' ? 'invalid handshake' : 'invalid request') }
     if (state === 'starting') {
-      if (!line.equals(ready)) return fail('invalid handshake')
+      if (request?.type !== 'ready' || request.protocol !== target.protocol || request.backend !== target.backend
+        || Object.keys(request).length !== 4 || !isCapabilities(request.capabilities)) return fail('invalid handshake')
       clearTimeout(deadline)
       state = 'ready'
+      onCapabilities?.(request.capabilities)
       log.info('Native input ready (pid %d)', child.pid)
       const release = onReady?.(notify) || undefined
       if (isReady()) cleanupReady = release
       else release?.()
       return
     }
-    let request
-    try { request = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line)) }
-    catch { return fail('invalid request') }
+    if (request?.type === 'capabilities') {
+      if (Object.keys(request).length !== 2 || !isCapabilities(request.capabilities)) return fail('invalid capabilities')
+      onCapabilities?.(request.capabilities)
+      return
+    }
     if (!Number.isSafeInteger(request?.id) || request.id < 0) return fail('invalid request')
     const { id, method, params } = request
     if (method === 'cancel' && Object.keys(request).length === 2) {
@@ -119,16 +150,16 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
     catch { finish() }
   }
 
-  child.on('error', error => fail((error as NodeJS.ErrnoException).code ?? 'spawn error'))
-  child.stdin.on('error', () => fail('input pipe'))
-  child.stdout.on('error', () => fail('output pipe'))
+  child.on('error', error => fail((error as NodeJS.ErrnoException).code ?? 'spawn error', 'launch'))
+  child.stdin.on('error', () => fail('input pipe', 'stopped'))
+  child.stdout.on('error', () => fail('output pipe', 'stopped'))
   child.stdout.on('data', (chunk: Buffer) => {
     let offset = 0
     while (offset < chunk.length && state !== 'closing' && state !== 'closed') {
       const end = chunk.indexOf(10, offset)
       const part = chunk.subarray(offset, end < 0 ? chunk.length : end)
-      if (state === 'starting' && !ready.subarray(size, size + part.length).equals(part)) return fail('invalid handshake')
       size += part.length
+      if (state === 'starting' && size > handshakeLimit) return fail('invalid handshake')
       if (size > requestLimit) return fail('request too large')
       chunks.push(part)
       if (end < 0) return

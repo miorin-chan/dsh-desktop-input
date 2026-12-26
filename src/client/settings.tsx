@@ -16,6 +16,7 @@ import {
   MAX_SHORTCUTS, normalizeShortcutPair, recordShortcutKeyDown, shortcutKeycaps,
 } from '../shortcut'
 import type { NS } from './labels'
+import { NativeStatusRow } from './native-status'
 
 export const SETTINGS = 'plugins.bundle.config'
 export const PACKAGE = '@miorin/dsh-desktop-input'
@@ -274,6 +275,7 @@ export function Settings({
 
   return (
     <KnobsPanel scope={PACKAGE} heading={t('heading')} styles={SHORTCUT_CSS} feedback={feedbackOf(baseDisabled)}>
+      <NativeStatusRow t={t} />
       {renderShortcutRow('shortcuts')}
       {renderShortcutRow('dictationShortcuts')}
       <SwitchRow title={t('autoDictate')} hint={t('autoDictateHint')} value={value?.autoDictate ?? false}

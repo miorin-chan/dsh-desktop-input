@@ -258,6 +258,41 @@ import WebKit
               resolved[2].spec == ShortcutSpec.parse("F13"), resolved[2].role == .dictation
         else { fail("Shortcut role deduplication failed") }
     }
+    static func checkCapabilities() throws {
+        func unexpectedProbe() -> Bool { fail("Microphone probed before authorization") }
+        guard MicrophoneAccess.resolve(.notDetermined, connected: unexpectedProbe()) == .prompt,
+              MicrophoneAccess.resolve(.denied, connected: unexpectedProbe()) == .denied,
+              MicrophoneAccess.resolve(.restricted, connected: unexpectedProbe()) == .unavailable,
+              MicrophoneAccess.resolve(.authorized, connected: false) == .unavailable,
+              MicrophoneAccess.resolve(.authorized, connected: true) == .granted
+        else { fail("Unexpected microphone capability") }
+
+        // No Carbon chords or AX permission. Labels stay empty throughout, but availability changes.
+        let shortcuts = InputShortcut({ _ in fail("Unexpected shortcut") }, onTapDisabled: { fail("Unexpected tap") })
+        guard shortcuts.availability == .off else { fail("Shortcut registered before configuration") }
+        shortcuts.update(toggle: [], dictation: ["Dictation"])
+        shortcuts.refreshPermissions(accessibility: false)
+        guard shortcuts.availability == .limited, shortcuts.activeLabels.isEmpty,
+              ShortcutAvailability(configured: 2, active: 1) == .limited,
+              ShortcutAvailability(configured: 2, active: 2) == .available
+        else { fail("Unexpected shortcut capability") }
+        shortcuts.update(toggle: [], dictation: [])
+        shortcuts.refreshPermissions(accessibility: false)
+        guard shortcuts.availability == .off else { fail("Shortcut remained after removal") }
+
+        let initial = Capabilities(accessibility: false, microphone: .prompt, shortcuts: .off)
+        let configured = Capabilities(accessibility: false, microphone: .prompt, shortcuts: .limited)
+        let trusted = Capabilities(accessibility: true, microphone: .prompt, shortcuts: .limited)
+        let denied = Capabilities(accessibility: true, microphone: .denied, shortcuts: .limited)
+        guard let ready = initial.packet(since: nil), initial.packet(since: initial) == nil,
+              let update = configured.packet(since: initial), trusted.packet(since: configured) != nil,
+              denied.packet(since: trusted) != nil, denied.packet(since: denied) == nil,
+              try JSONSerialization.data(withJSONObject: ready, options: .sortedKeys) == Data(
+                #"{"backend":"appkit","capabilities":{"accessibility":false,"microphone":"prompt","shortcuts":"off"},"protocol":1,"type":"ready"}"#.utf8),
+              try JSONSerialization.data(withJSONObject: update, options: .sortedKeys) == Data(
+                #"{"capabilities":{"accessibility":false,"microphone":"prompt","shortcuts":"limited"},"type":"capabilities"}"#.utf8)
+        else { fail("Unexpected helper handshake or capability update") }
+    }
     func run(_ input: DesktopInput) async {
         ui = input
         do {
@@ -265,6 +300,7 @@ import WebKit
             try checkDSHInput()
             try checkWindowTarget()
             try checkShortcuts()
+            try Self.checkCapabilities()
             input.open()
             try await act("""
             window.q = s => document.querySelector(s)

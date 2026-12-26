@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import type { HostConnectionHandle as Connection } from '@deepseek-ai/dsh-client-connection'
 import {
   encodeWave,
   type RefinementOutcome, type SpeechCatalog, type SpeechProviderView, type SpeechRemoteResult, type SpeechTranscript,
@@ -18,10 +19,6 @@ interface SpeechService {
   resolve(input: { providerId: string; language: string; audio: Uint8Array }): SpeechSpec
   transcribe(spec: SpeechSpec, signal: AbortSignal): Promise<SpeechTranscript>
   prepare?(providerId: string): void
-}
-interface Connection {
-  browserPeer: unknown
-  createSharedFetchHandler(channel: '/api'): { fetch(request: Request, peer: unknown): Promise<Response> }
 }
 
 function exact(params: Params, ...keys: string[]) {

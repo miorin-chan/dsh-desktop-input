@@ -22,7 +22,6 @@
   "files": [
     "index.js",
     "client.js",
-    "bin/desktop-input",
     "bin/panel.js",
     "docs/assets",
     "cordis.patch.yml",
@@ -61,14 +60,19 @@
     "build": "npm run build:tools && node scripts/build.mjs && node scripts/platform.mjs",
     "build:tools": "tsc -p tsconfig.tools.json",
     "prepare": "npm run build 1>&2",
+    "pack:platform": "npm run build && node scripts/platform.mjs --pack",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run build && npm run test:unit --",
     "test:unit": "node --test",
     "check": "npm run build:tools && npm run typecheck && node scripts/build.mjs --check && node scripts/platform.mjs --check && node scripts/sync-types.mjs --check && npm run test:unit"
   },
+  "optionalDependencies": {
+    "@miorin/dsh-desktop-input-darwin-arm64": "0.1.0"
+  },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.2-alpha.3",
     "@deepseek-ai/dsh-app-boot": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-connection": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-locale": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-alpha.1",

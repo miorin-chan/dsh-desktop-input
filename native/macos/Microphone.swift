@@ -4,7 +4,31 @@ enum MicError: String, Error {
     case permission, deviceMissing, unavailable, empty, cancelled, interrupted
 }
 
+enum MicrophoneAccess: String {
+    case prompt, granted, denied, unavailable
+
+    static func resolve(_ status: AVAuthorizationStatus, connected: @autoclosure () -> Bool) -> Self {
+        switch status {
+        case .notDetermined: .prompt
+        case .authorized: connected() ? .granted : .unavailable
+        case .denied: .denied
+        case .restricted: .unavailable
+        @unknown default: .unavailable
+        }
+    }
+}
+
 @MainActor final class Microphone {
+    var onPermissionChange: (@MainActor () -> Void)?
+    private static var hasUsageDescription: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil
+    }
+    static var access: MicrophoneAccess {
+        guard hasUsageDescription else { return .unavailable }
+        return .resolve(AVCaptureDevice.authorizationStatus(for: .audio),
+                        connected: AVCaptureDevice.default(for: .audio)?.isConnected == true)
+    }
+
     private var current: MicCapture?
     private var permission: CheckedContinuation<Bool, Never>?
     private var ready = false
@@ -41,7 +65,7 @@ enum MicError: String, Error {
 
     private func authorize(_ capture: MicCapture) async -> Bool {
         // Never access a microphone from a build missing its usage string.
-        guard Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else { return false }
+        guard Self.hasUsageDescription else { return false }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: return true
         case .notDetermined:
@@ -49,6 +73,7 @@ enum MicError: String, Error {
                 permission = continuation
                 AVCaptureDevice.requestAccess(for: .audio) { @Sendable [weak self, weak capture] allowed in
                     Task { @MainActor in
+                        self?.onPermissionChange?()
                         guard let self, let capture, self.current === capture else { return }
                         self.permission?.resume(returning: allowed)
                         self.permission = nil

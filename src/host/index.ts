@@ -1,14 +1,17 @@
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-app-boot'
+import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-settings'
 // Bundled from @deepseek-ai/schemastery 3.20.2-alpha.3, src/index.ts (array, boolean, object, string).
 import z from '@deepseek-ai/schemastery'
-import { fileURLToPath } from 'node:url'
+import { targets } from '../../platforms/targets.mjs'
+import { STATUS_PATH, type NativeStatus } from '../status.js'
 import {
   DEFAULT_DICTATION_SHORTCUTS, DEFAULT_SHORTCUTS, MAX_SHORTCUTS, normalizeShortcutPair, SHORTCUT_PATTERN,
 } from '../shortcut.js'
 import { startHelper, type Notify } from './helper.js'
 import { observeLocale } from './locale.js'
+import { resolveHelper } from './platform.js'
 import { createServices } from './services.js'
 
 export interface Preferences {
@@ -37,13 +40,34 @@ export const Config = z.object({
 })
 
 export function apply(ctx: Context, config: HostConfig = Config({})): void {
+  let status: NativeStatus = { state: 'web' }
+  ctx.inject(['connection'], scope => {
+    scope.effect(() => scope.connection.fetch.register({
+      path: STATUS_PATH, methods: ['GET'], requestBody: 'buffered',
+      async fetch() { return Response.json(status, { headers: { 'Cache-Control': 'no-store' } }) },
+    }), 'desktop-input: status')
+  })
   ctx.inject(['settings'], scope => {
     scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber))
   })
   // The profile comes from the launcher. Shell environment variables can be inherited from another DSH.
-  if (ctx.get('profileContext')?.name !== 'desktop' || process.platform !== 'darwin') return
-  const executable = fileURLToPath(new URL('./bin/desktop-input', import.meta.url))
-  const panel = fileURLToPath(new URL('./bin/panel.js', import.meta.url))
+  if (ctx.get('profileContext')?.name !== 'desktop') return
+  const { platform, arch } = process
+  const target = targets.find(item => item.os === platform && item.cpu === arch)
+  if (!target) {
+    status = { state: 'unsupported', platform, arch }
+    return
+  }
+  const component = { package: target.package, version: target.version }
+  const log = ctx.logger('desktop-input')
+  const result = resolveHelper(import.meta.url, target)
+  if (!result.ok) {
+    status = { state: 'failed', ...component, reason: result.reason }
+    log.warn('Native input unavailable (%s). Expected %s@%s. Reinstall Desktop Input with optional dependencies.',
+      result.reason, target.package, target.version)
+    return
+  }
+  status = { state: 'starting', ...component }
   let pair = normalizeShortcutPair(config.shortcuts.get(), config.dictationShortcuts.get())
   const switches = { autoDictate: config.autoDictate.get(), compatInsert: config.compatInsert.get() }
   let locale: string | null | undefined
@@ -67,12 +91,16 @@ export function apply(ctx: Context, config: HostConfig = Config({})): void {
     locale = next
     push?.('locale', next)
   })
-  ctx.effect(() => startHelper(executable, [panel], ctx.logger('desktop-input'), undefined, undefined, createServices(ctx),
-    notify => {
+  ctx.effect(() => startHelper(result.executable, [result.panel], log, {
+    target, services: createServices(ctx),
+    onCapabilities(capabilities) { status = { state: 'ready', ...component, capabilities } },
+    onFailure(reason) { status = { state: 'failed', ...component, reason } },
+    onReady(notify) {
       push = notify
       notify('shortcuts', shortcutPayload())
       for (const [key, enabled] of Object.entries(switches)) notify(key, enabled)
       if (locale !== undefined) notify('locale', locale)
       return () => { if (push === notify) push = undefined }
-    }), 'desktop-input: macOS panel')
+    },
+  }), 'desktop-input: macOS panel')
 }

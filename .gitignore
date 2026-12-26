@@ -5,6 +5,7 @@
 /lib/
 /scripts/build.mjs
 /scripts/platform.mjs
+/platforms/targets.mjs
 /scripts/sync-types.mjs
 *.tgz
 

@@ -1,23 +1,39 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { targets } from '../platforms/targets.mts'
 import { startHelper } from '../src/host/helper.ts'
+
+const capabilities = { accessibility: false, microphone: 'prompt', shortcuts: 'off' }
+const handshake = { type: 'ready', protocol: 1, backend: 'appkit', capabilities }
+const emitReady = `console.log(${JSON.stringify(JSON.stringify(handshake))});`
 
 function observe(t, executable, args, startupMs = 3000, services?, onReady?) {
   const warnings = []
   const ready = []
+  const states = []
   const stop = startHelper(executable, args, {
     info: (_, pid) => ready.push(pid),
     warn: (_, reason) => warnings.push(reason),
-  }, startupMs, 150, services, onReady)
+  }, { target: targets[0], startupMs, shutdownMs: 150, services, onReady,
+    onCapabilities: value => states.push(value), onFailure: reason => states.push(reason) })
   t.after(stop)
-  return { ready, warnings, stop }
+  return { ready, warnings, stop, states }
 }
 
 test('missing binary reports one failure and releases the effect', async t => {
-  const { ready, warnings, stop } = observe(t, `${process.execPath}.missing-helper`, [])
+  const { ready, warnings, stop, states } = observe(t, `${process.execPath}.missing-helper`, [])
   await t.waitFor(() => assert.equal(warnings.length, 1))
   await stop()
   assert.deepEqual(warnings, ['ENOENT'])
+  assert.deepEqual(states, ['launch'])
+  assert.deepEqual(ready, [])
+})
+
+test('synchronous launch failures also leave diagnostics available', async t => {
+  const { ready, warnings, stop, states } = observe(t, process.execPath, ['\0'])
+  await stop()
+  assert.deepEqual(states, ['launch'])
+  assert.deepEqual(warnings, ['spawn error'])
   assert.deepEqual(ready, [])
 })
 
@@ -29,20 +45,47 @@ test('unexpected output is rejected without logging the payload', async t => {
   assert.deepEqual(ready, [])
 })
 
+test('reject legacy, incompatible and malformed greetings before any request', async t => {
+  for (const value of ['READY', ' '.repeat(1024) + JSON.stringify(handshake), { ...handshake, protocol: 2 }, { ...handshake, backend: 'other' },
+    { ...handshake, capabilities: { ...capabilities, text: 'private' } }, { ...handshake, extra: true }]) {
+    const script = `console.log(${JSON.stringify(typeof value === 'string' ? value : JSON.stringify(value))});
+      console.log('{"id":1,"method":"catalog","params":{}}'); process.stdin.resume()`
+    const requests = []
+    const { ready, states, stop } = observe(t, process.execPath, ['-e', script], 3000, method => requests.push(method))
+    await t.waitFor(() => assert.deepEqual(states, ['protocol']))
+    await stop()
+    assert.deepEqual(requests, [])
+    assert.deepEqual(ready, [])
+  }
+})
+
+test('capability changes update a ready process, invalid changes revoke readiness', async t => {
+  const updated = { ...capabilities, accessibility: true, shortcuts: 'available' }
+  const script = `${emitReady}
+    console.log(JSON.stringify({type:'capabilities', capabilities:${JSON.stringify(updated)}}));
+    console.log(JSON.stringify({type:'capabilities', capabilities:{microphone:'private'}}));process.stdin.resume()`
+  const { states, ready, stop } = observe(t, process.execPath, ['-e', script])
+  await t.waitFor(() => assert.deepEqual(states, [capabilities, updated, 'protocol']))
+  await stop()
+  assert.equal(ready.length, 1)
+})
+
 test('a stalled helper that ignores EOF is reaped after the deadline', async t => {
-  const { ready, warnings, stop } = observe(t, process.execPath, ['-e', 'setInterval(() => {}, 1000)'], 100)
+  const { ready, warnings, stop, states } = observe(t, process.execPath, ['-e', 'setInterval(() => {}, 1000)'], 100)
   await t.waitFor(() => assert.equal(warnings.length, 1))
   await stop()
   assert.deepEqual(warnings, ['startup timeout'])
+  assert.deepEqual(states, ['timeout'])
   assert.deepEqual(ready, [])
 })
 
 test('a crash after readiness is reported once without relaunch', async t => {
-  const { ready, warnings, stop } = observe(t, process.execPath, ['-e', `console.log('READY'); process.exitCode = 9`])
+  const { ready, warnings, stop, states } = observe(t, process.execPath, ['-e', `${emitReady} process.exitCode = 9`])
   await t.waitFor(() => assert.equal(warnings.length, 1))
   await stop()
   assert.equal(ready.length, 1)
   assert.deepEqual(warnings, [9])
+  assert.deepEqual(states, [capabilities, 'stopped'])
 })
 
 test('split UTF-8 and bundled lines deliver only the allowed RPCs; cancellation drops late replies', async t => {
@@ -51,8 +94,9 @@ test('split UTF-8 and bundled lines deliver only the allowed RPCs; cancellation 
   const script = `
     const assert = require('node:assert/strict')
     const out = line => process.stdout.write(JSON.stringify(line) + '\\n')
-    const data = Buffer.from('DY\\n' + JSON.stringify({ id: 1, method: 'polish', params: { text: '稿' } }) + '\\n')
-    process.stdout.write('REA')
+    const greeting = JSON.stringify(${JSON.stringify(handshake)})
+    const data = Buffer.from(greeting.slice(3) + '\\n' + JSON.stringify({ id: 1, method: 'polish', params: { text: '稿' } }) + '\\n')
+    process.stdout.write(greeting.slice(0, 3))
     const split = data.indexOf('稿') + 1
     process.stdout.write(data.subarray(0, split))
     setTimeout(() => {
@@ -93,7 +137,7 @@ test('split UTF-8 and bundled lines deliver only the allowed RPCs; cancellation 
 
 test('shutdown aborts in-flight work even when a service ignores cancellation', async t => {
   let pending
-  const script = `console.log('READY'); console.log('{"id":1,"method":"catalog","params":{}}'); process.stdin.resume()`
+  const script = `${emitReady} console.log('{"id":1,"method":"catalog","params":{}}'); process.stdin.resume()`
   const { stop, warnings } = observe(t, process.execPath, ['-e', script], 3000, async (_, __, signal) => {
     pending = signal
     return new Promise(() => {})
@@ -105,7 +149,7 @@ test('shutdown aborts in-flight work even when a service ignores cancellation', 
 })
 
 test('unterminated oversized input stops the helper without logging bytes', async t => {
-  const script = `console.log('READY'); process.stdout.write('x'.repeat(6 * 1024 * 1024 + 1)); process.stdin.resume()`
+  const script = `${emitReady} process.stdout.write('x'.repeat(6 * 1024 * 1024 + 1)); process.stdin.resume()`
   const { warnings, stop } = observe(t, process.execPath, ['-e', script])
   await t.waitFor(() => assert.deepEqual(warnings, ['request too large']))
   await stop()
@@ -116,7 +160,7 @@ test('onReady delivers push events alongside RPC replies and cleans up on shutdo
     const assert = require('node:assert/strict')
     const out = line => process.stdout.write(JSON.stringify(line) + '\\n')
     const messages = []
-    console.log('READY')
+    ${emitReady}
     out({ id: 1, method: 'plan', params: {} })
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       messages.push(JSON.parse(line))

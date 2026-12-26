@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { after, test } from 'node:test'
+import { after, beforeEach, test } from 'node:test'
+import type { NativeStatus } from '../src/status.ts'
 import {
   assertEightLocaleParity,
   createTestConfigForm,
@@ -9,6 +10,7 @@ import {
 } from '@miorin/dsh-plugin-test-kit'
 
 const dom = installDomEnvironment({ fromUrl: import.meta.url })
+beforeEach(t => { t.mock.method(globalThis, 'fetch', async () => Response.json({ state: 'web' })) })
 after(() => { dom.restore() })
 
 const ID = 'dsh-desktop-input'
@@ -16,6 +18,10 @@ const PACKAGE = `@miorin/${ID}`
 const SETTINGS = 'plugins.bundle.config'
 const DEFAULT_TOGGLE = ['Control+Option+Space']
 const DEFAULT_DICTATION = ['Dictation']
+const component = { package: '@miorin/dsh-desktop-input-darwin-arm64', version: '1.2.3' }
+const ready = {
+  ...component, state: 'ready', capabilities: { accessibility: true, microphone: 'granted', shortcuts: 'available' },
+} as const satisfies NativeStatus
 
 const bundle = loadClientBundle(new URL('../client.js', import.meta.url), { expectedId: PACKAGE })
 const plugin = bundle.plugin
@@ -83,6 +89,7 @@ function activate(t: test.TestContext, {
   return {
     slots: ctx.slots,
     writes: form.setCalls,
+    setLocale: (language: string) => roots.act(async () => { ctx.locale.setLocale(language) }),
     getLabels: () => ctx.locale.getNamespace(ID),
     render,
     act: roots.act,
@@ -100,6 +107,153 @@ test('declares required Client services and registers all eight complete locales
   await dispose()
   assert.equal(slots.size, 0)
   assert.equal(getLabels(), undefined)
+})
+
+function statusRow(page: HTMLElement) {
+  const row = page.querySelector<HTMLElement>('[role="status"][aria-atomic="true"]')
+  assert.ok(row)
+  return row
+}
+
+test('the settings page alone uses the DSH carrier and distinguishes web, unsupported and starting', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let value: NativeStatus = { state: 'web' }
+  const send = t.mock.fn(async (_path: string, _init: RequestInit) => Response.json(value))
+  Object.defineProperty(globalThis, '__DSH_TRANSPORT__', { configurable: true, value: { fetch: send } })
+  t.after(() => { Reflect.deleteProperty(globalThis, '__DSH_TRANSPORT__') })
+  const { render, act, dispose } = activate(t)
+  await render('summary')
+  assert.equal(send.mock.callCount(), 0)
+  const page = await render('page')
+  assert.equal(send.mock.callCount(), 1)
+  const [path, init] = send.mock.calls[0].arguments
+  assert.equal(path, 'api/desktop-input/status')
+  assert.equal(init.method, 'GET')
+  assert.equal(init.credentials, 'same-origin')
+  assert.equal(init.cache, 'no-store')
+  assert.match(statusRow(page).textContent!, /web version.*Apple silicon/)
+  value = { state: 'unsupported', platform: 'linux', arch: 'x64' }
+  await act(async () => t.mock.timers.tick(3000))
+  assert.match(statusRow(page).textContent!, /Unsupported platform \(linux, x64\)/)
+  value = { state: 'starting', ...component }
+  await act(async () => t.mock.timers.tick(3000))
+  assert.match(statusRow(page).textContent!, /Starting the editor/)
+  assert.ok(statusRow(page).querySelector('[data-state-dot="ongoing"]'))
+  value = ready
+  await act(async () => t.mock.timers.tick(1000))
+  assert.match(statusRow(page).textContent!, /Ready for typing/)
+  await dispose()
+  t.mock.timers.tick(30000)
+  assert.equal(send.mock.callCount(), 4)
+})
+
+test('live capabilities and language change independently of configuration and installation errors', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let value: NativeStatus = { ...ready, capabilities: { accessibility: false, microphone: 'denied', shortcuts: 'limited' } }
+  const send = t.mock.method(globalThis, 'fetch', async () => Response.json(value))
+  const { render, act, setLocale, writes } = activate(t)
+  const page = await render('page', 'zh')
+  assert.match(statusRow(page).textContent!, /已就绪.*辅助功能.*手动复制.*麦克风.*菜单栏/)
+  assert.doesNotMatch(statusRow(page).textContent!, /重新安装|组件/)
+  assert.ok(statusRow(page).querySelector('[data-state-dot="warning"]'))
+  await setLocale('en')
+  assert.match(statusRow(page).textContent!, /Ready for typing.*Accessibility.*Microphone.*menu bar/)
+  assert.equal(send.mock.callCount(), 1)
+  value = { ...ready, capabilities: { accessibility: true, microphone: 'prompt', shortcuts: 'off' } }
+  await act(async () => t.mock.timers.tick(3000))
+  assert.match(statusRow(page).textContent!, /first record.*No shortcuts set/)
+  value = { ...ready, capabilities: { ...ready.capabilities, microphone: 'unavailable' } }
+  await act(async () => t.mock.timers.tick(3000))
+  assert.match(statusRow(page).textContent!, /microphone is unavailable.*still type/)
+  value = ready
+  await act(async () => t.mock.timers.tick(3000))
+  assert.match(statusRow(page).textContent!, /Accessibility access granted.*Microphone access granted.*All shortcuts/)
+  assert.ok(statusRow(page).querySelector('[data-state-dot="done"]'))
+  assert.deepEqual(writes, [])
+})
+
+test('component and startup failures identify the expected package and offer an appropriate repair', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const failures = [
+    ['missing', /missing/], ['mismatch', /doesn’t match/], ['invalid', /Invalid/], ['panel', /Editor files/],
+    ['protocol', /incompatible response/], ['launch', /Couldn’t start/], ['timeout', /too long/], ['stopped', /stopped/],
+  ] as const
+  let value: NativeStatus = ready
+  t.mock.method(globalThis, 'fetch', async () => Response.json(value))
+  const { render, act } = activate(t)
+  const page = await render('page')
+  for (const [reason, summary] of failures) {
+    value = { ...component, state: 'failed', reason }
+    await act(async () => t.mock.timers.tick(3000))
+    const row = statusRow(page)
+    assert.ok(row.querySelector('[data-state-dot="error"]'))
+    assert.match(row.textContent!, summary)
+    assert.ok(row.textContent?.includes(`${component.package}@${component.version}`))
+    assert.match(row.textContent!, ['launch', 'timeout', 'stopped'].includes(reason) ? /re-enable/ : /Reinstall/)
+    assert.doesNotMatch(row.textContent!, /Ready for typing|Accessibility|Microphone/)
+  }
+})
+
+test('HTTP, malformed and network errors replace stale readiness without exposing diagnostics', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let reply = async () => Response.json(ready)
+  t.mock.method(globalThis, 'fetch', () => reply())
+  const { render, act } = activate(t)
+  const page = await render('page')
+  for (const error of [
+    async () => new Response('private details', { status: 403 }),
+    async () => Response.json({ ...ready, capabilities: { ...ready.capabilities, accessibility: 'private details' } }),
+    async () => { throw new Error('private details') },
+  ]) {
+    reply = error
+    await act(async () => t.mock.timers.tick(3000))
+    assert.match(statusRow(page).textContent!, /status unavailable.*retry/)
+    assert.doesNotMatch(statusRow(page).textContent!, /Ready for typing|private details|Reinstall/)
+    reply = async () => Response.json(ready)
+    await act(async () => t.mock.timers.tick(3000))
+    assert.match(statusRow(page).textContent!, /Ready for typing/)
+  }
+})
+
+test('polling pauses while hidden and ignores timed-out or disposed requests', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pending = Promise.withResolvers<Response>()
+  let reply = () => pending.promise
+  const send = t.mock.method(globalThis, 'fetch', () => reply())
+  const { render, act, dispose } = activate(t)
+  const tick = (ms: number) => act(async () => t.mock.timers.tick(ms))
+  const hide = (hidden: boolean) => act(async () => {
+    Object.defineProperty(dom.document, 'hidden', { configurable: true, value: hidden })
+    dom.document.dispatchEvent(new dom.window.Event('visibilitychange'))
+  })
+  t.after(() => { Reflect.deleteProperty(dom.document, 'hidden') })
+  const page = await render('page')
+  assert.match(statusRow(page).textContent!, /Checking editor status/)
+  const signal = send.mock.calls.at(-1)!.arguments[1]!.signal!
+  await tick(4999)
+  assert.equal(send.mock.callCount(), 1)
+  assert.equal(signal.aborted, false)
+  await tick(1)
+  assert.equal(signal.aborted, true)
+  assert.match(statusRow(page).textContent!, /status unavailable/)
+  reply = async () => Response.json(ready)
+  await tick(3000)
+  await act(async () => { pending.resolve(Response.json({ state: 'web' })) })
+  assert.match(statusRow(page).textContent!, /Ready for typing/)
+  reply = () => new Promise(() => {})
+  await hide(true)
+  await tick(30000)
+  assert.equal(send.mock.callCount(), 2)
+  await hide(false)
+  assert.match(statusRow(page).textContent!, /Checking editor status/)
+  await tick(3000)
+  assert.equal(send.mock.callCount(), 3)
+  const last = send.mock.calls.at(-1)!.arguments[1]!.signal!
+  await dispose()
+  assert.equal(last.aborted, true)
+  dom.document.dispatchEvent(new dom.window.Event('visibilitychange'))
+  t.mock.timers.tick(30000)
+  assert.equal(send.mock.callCount(), 3)
 })
 
 test('summary view renders nothing and page view toggles optimistically via switch and title', async t => {

@@ -10,10 +10,17 @@ It never sends messages or installs or switches input sources.
 
 ## Install and grant access
 
-Use a Mac with Swift 6, Node.js 24 and pnpm. This plugin links local development builds of `cs-ai-acronyms`,
-`text-morphisms` and `dsh-voice-dictation` under `../../packages/`.
-Build those first. Run `pnpm install --frozen-lockfile` and `npm run build` here.
-Choose this directory under **Plugins → Add plugin** in DSH Desktop.
+Use DSH Desktop running natively on a Mac with Apple silicon.
+Under **Plugins → Add plugin**, select the complete `desktop-input` directory
+from a [local build](#development-checks), including `node_modules`.
+Keep the directory in place. The editor can start and edit text offline.
+Online speech and refinement need their services.
+
+Open **Desktop input** in Plugins to check whether the editor is ready and
+which permissions and shortcuts are available.
+If the component is missing or incompatible, reinstall the complete plugin with optional dependencies enabled.
+The details show the expected component name and version.
+Only the main plugin needs to be managed in DSH.
 
 Inserting text into another app requires macOS Accessibility permission.
 Allow the item named in the macOS prompt under **System Settings → Privacy & Security → Accessibility**.
@@ -95,6 +102,13 @@ Cloud recognition and model refinement may incur charges.
 The editor has no chat session and supplies no session vocabulary or examples.
 
 ## Development checks
+
+Use Swift 6, Node.js 24 and pnpm.
+Build `cs-ai-acronyms`, `text-morphisms` and `dsh-voice-dictation` under `../../packages/`.
+Run `pnpm install --frozen-lockfile` and `npm run build` here to link this checkout in DSH Desktop.
+Run `npm run pack:platform` to create two package archives and a self-contained `desktop-input` directory
+under `bin/delivery-*/`.
+Preserve file permissions when copying the directory.
 
 Run `npm test` and `npm run check` with DSH development environment variables available.
 On Mac the tests briefly create a menu bar icon and exercise the WebKit editor in a hidden window

@@ -121,6 +121,7 @@ enum TriggerRole: String {
                let toggle = dict["toggle"] as? [String],
                let dictation = dict["dictation"] as? [String] {
                 shortcut?.update(toggle: toggle, dictation: dictation)
+                refreshCapabilities()
             }
         default: break
         }
@@ -284,8 +285,16 @@ enum TriggerRole: String {
                   timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { return }
         NSApp.postEvent(wake, atStart: false)
     }
+    @objc private func refreshCapabilities(_ sender: Any? = nil) {
+        guard let shortcut else { return }
+        let accessibility = AXIsProcessTrusted()
+        let labels = shortcut.activeLabels
+        shortcut.refreshPermissions(accessibility: accessibility)
+        if labels != shortcut.activeLabels { applyTitle(panel.title) }
+        pipe.report(Capabilities(accessibility: accessibility, microphone: Microphone.access, shortcuts: shortcut.availability))
+    }
     @objc private func changedApp(_ notification: Notification) {
-        shortcut?.refreshPermissions()
+        refreshCapabilities()
         guard active, let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier != getpid(), let destination, app.processIdentifier != destination.pid else { return }
         hide()
@@ -362,21 +371,23 @@ enum TriggerRole: String {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let icon = status.button else { fail("Menu bar unavailable") }
         icon.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: panel.title)
-        let shortcut = InputShortcut({ [weak self] role in
+        shortcut = InputShortcut({ [weak self] role in
             self?.trigger(role == .dictation ? .dictation : .toggle)
-        }, onChange: { [weak self] in
-            guard let self else { return }
-            self.applyTitle(self.panel.title)
-        })
-        self.shortcut = shortcut
-        shortcut.update(toggle: ["Control+Option+Space"], dictation: ["Dictation"])
+        }, onTapDisabled: { [weak self] in self?.refreshCapabilities() })
         item = status
         applyTitle(panel.title)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changedApp(_:)),
-            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         icon.target = self
         icon.action = #selector(toggleMenu)
-        FileHandle.standardOutput.write(Data("READY\n".utf8))
+        // The Host sends the configured shortcuts only after the ready packet.
+        refreshCapabilities()
+        mic.onPermissionChange = { [weak self] in self?.refreshCapabilities() }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changedApp(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(refreshCapabilities(_:)),
+            name: Notification.Name("com.apple.accessibility.api"), object: nil)
+        // External microphone permission changes have no dedicated AVFoundation notification.
+        Timer.scheduledTimer(timeInterval: 30, target: self, selector: #selector(refreshCapabilities(_:)),
+                             userInfo: nil, repeats: true).tolerance = 5
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler reply: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
