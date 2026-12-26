@@ -10,9 +10,12 @@ It never sends messages or installs or switches input sources.
 
 ## Install and grant access
 
-Use DSH Desktop running natively on a Mac with Apple silicon.
-Under **Plugins → Add plugin**, select the complete `desktop-input` directory
-from a [local build](#development-checks), including `node_modules`.
+Use DSH Desktop running natively on a Mac with Apple silicon and macOS 14 or later.
+Under **Plugins → Add plugin**, install `@miorin/dsh-desktop-input@0.1.0` with optional dependencies enabled.
+The Mac component installs automatically.
+For offline installation or if a registry has not made the component available yet,
+extract the `darwin-arm64` offline archive from [Releases](https://github.com/miorin-chan/dsh-desktop-input/releases)
+and select the complete `desktop-input` directory, including `node_modules`.
 Keep the directory in place. The editor can start and edit text offline.
 Online speech and refinement need their services.
 
@@ -103,8 +106,7 @@ The editor has no chat session and supplies no session vocabulary or examples.
 
 ## Development checks
 
-Use Swift 6, Node.js 24 and pnpm.
-Build `cs-ai-acronyms`, `text-morphisms` and `dsh-voice-dictation` under `../../packages/`.
+Use Swift 6, Node.js 24 and pnpm 11.
 Run `pnpm install --frozen-lockfile` and `npm run build` here to link this checkout in DSH Desktop.
 Run `npm run pack:platform` to create two package archives and a self-contained `desktop-input` directory
 under `bin/delivery-*/`.

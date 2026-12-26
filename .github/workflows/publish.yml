@@ -1,0 +1,73 @@
+name: Desktop input
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '11.28.5'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: test "$(uname -m)" = arm64 && swiftc --version
+      - run: pnpm install --frozen-lockfile
+      - run: npm run check
+      - run: node scripts/platform.mjs --pack
+      - name: Check both tarballs and the offline archive
+        run: |
+          mkdir dist
+          cp bin/delivery-*/*.tgz dist/
+          node platforms/publish.mts --dry-run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: dist/*.tgz
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 15
+    concurrency: publish-desktop-input
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: dist
+      - name: Publish the native dependency before its consumer
+        run: node platforms/publish.mts
+      - name: Attach verified registry packages and offline directory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file CHANGELOG.md release/*
+          fi

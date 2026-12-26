@@ -8,8 +8,11 @@
 
 ## 安装与授权
 
-请在搭载 Apple 芯片的 Mac 上原生运行 DSH 桌面版。
-从 **插件 → 添加插件** 选择[本地构建](#开发验证)生成的完整 `desktop-input` 目录，包含 `node_modules`。
+请在搭载 Apple 芯片、运行 macOS 14 或更新系统的 Mac 上原生运行 DSH 桌面版。
+从 **插件 → 添加插件** 安装 `@miorin/dsh-desktop-input@0.1.0`，保留可选依赖即可自动安装 Mac 组件。
+需要离线安装或包源暂时还取不到新组件时，
+从[发布页](https://github.com/miorin-chan/dsh-desktop-input/releases)下载 `darwin-arm64` 离线压缩包，
+解压后选择包含 `node_modules` 的完整 `desktop-input` 目录。
 链接后保留该目录。断网后仍可启动浮窗、打字和编辑，在线听写与润色需要对应服务。
 
 打开「桌面输入」详情页，查看浮窗是否就绪、权限和快捷键是否可用。
@@ -78,8 +81,7 @@
 
 ## 开发验证
 
-准备 Swift 6、Node.js 24 和 pnpm，先构建 `../../packages/` 下的 `cs-ai-acronyms`、
-`text-morphisms` 和 `dsh-voice-dictation`。
+准备 Swift 6、Node.js 24 和 pnpm 11。
 在本目录运行 `pnpm install --frozen-lockfile` 和 `npm run build`，即可在 DSH 中链接本目录。
 运行 `npm run pack:platform` 会在 `bin/delivery-*/` 下生成主包、平台包两个压缩包和预装依赖的 `desktop-input` 目录。
 复制目录时保留执行权限。

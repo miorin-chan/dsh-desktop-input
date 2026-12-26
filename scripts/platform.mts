@@ -25,7 +25,8 @@ async function buildMac(target: Target, output: string) {
   const sources = (await readdir(dir)).filter(file => file.endsWith('.swift')).sort().map(file => join(dir, file))
   const executable = join(output, target.executable)
   const info = join(dir, 'Info.plist')
-  const args = ['swiftc', '-swift-version', '6', '-module-cache-path', join(bin, 'cache'), ...sources]
+  const args = ['swiftc', '-swift-version', '6', '-target', `${target.cpu}-apple-macosx14.0`,
+    '-module-cache-path', join(bin, 'cache'), ...sources]
   if (check || pack) {
     if (check) execFileSync('xcrun', [...args, '-typecheck'], { stdio: 'inherit' })
     await access(executable, constants.X_OK)
@@ -42,7 +43,9 @@ async function buildMac(target: Target, output: string) {
   execFileSync('codesign', ['--verify', executable])
   const manifest = join(output, 'package.json')
   const metadata = json({
-    name: target.package, version: target.version, private: true, license: pkg.license,
+    name: target.package, version: target.version, license: pkg.license,
+    description: `Native helper for ${pkg.name} on macOS with Apple silicon. Install the main plugin in DSH Desktop.`,
+    repository: pkg.repository, homepage: pkg.homepage, bugs: pkg.bugs, publishConfig: pkg.publishConfig,
     os: [target.os], cpu: [target.cpu], files: [target.executable], exports: { './package.json': './package.json' },
     desktopInput: { protocol: target.protocol, backend: target.backend, executable: target.executable,
       sha256: createHash('sha256').update(await readFile(executable)).digest('hex') },

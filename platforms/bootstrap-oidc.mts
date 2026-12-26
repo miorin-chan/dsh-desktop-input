@@ -1,0 +1,40 @@
+// Run interactively from this checkout. Both packages trust the same repository and workflow.
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { targets } from './targets.mts'
+
+const registry = 'https://registry.npmjs.org/'
+const repo = 'miorin-chan/dsh-desktop-input'
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+const packages = [...targets.map(t => t.package), pkg.name as string]
+const dry = process.argv.includes('--dry-run')
+if (!dry && !process.stdin.isTTY) throw Error('Run in a foreground terminal for npm 2FA')
+
+function npm(args: string[], cwd?: string) {
+  const command = ['--yes', 'npm@12.2.3', ...args, '--registry', registry]
+  if (dry) console.log('npx', ...command)
+  else execFileSync('npx', command, { cwd, stdio: 'inherit' })
+}
+
+for (const name of packages) {
+  if (!/^@miorin\/dsh-desktop-input(?:-darwin-arm64)?$/.test(name)) throw Error(`Unexpected package ${name}`)
+  const response = await fetch(registry + name.replace('/', '%2f'))
+  await response.body?.cancel()
+  if (response.ok) continue
+  if (response.status !== 404) throw Error(`npm lookup ${name} failed: ${response.status}`)
+  const base = realpathSync(tmpdir())
+  const cwd = mkdtempSync(join(base, 'desktop-input-stage-'))
+  try {
+    console.log(`Stage ${name}`)
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name, version: '0.0.1-bootstrap.0', license: 'MIT' }))
+    npm(['stage', 'publish', '--access', 'public', '--tag', 'stage'], cwd)
+  } finally {
+    if (dirname(cwd) === base && realpathSync(cwd) === cwd) rmSync(cwd, { recursive: true })
+  }
+}
+for (const name of packages) {
+  npm(['trust', 'github', name, '--file', 'publish.yml', '--repo', repo, '--allow-publish', '--yes'])
+  npm(['trust', 'list', name])
+}
