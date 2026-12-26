@@ -1,20 +1,18 @@
 import { StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { fetchBridge } from '@miorin/dsh-http-bridge/client'
 import { KnobRow } from '@miorin/dsh-plugin-knobs-ui'
 import { useEffect, useState, type ReactNode } from 'react'
 import { isNativeStatus, STATUS_PATH, type NativeStatus } from '../status'
 import type { NS } from './labels'
 
 type Status = NativeStatus | { state: 'checking' | 'unreachable' }
-type Transport = { fetch?(input: string, init: RequestInit): Promise<Response> }
 
 async function readStatus(signal: AbortSignal): Promise<Status> {
   // As in DSH Connection, the carrier resolves document-relative routes against its own mount.
-  const transport = (globalThis as { __DSH_TRANSPORT__?: Transport }).__DSH_TRANSPORT__
   const path = STATUS_PATH.slice(1)
-  const init: RequestInit = { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal }
   try {
-    const response = await (transport?.fetch ? transport.fetch(path, init) : globalThis.fetch(path, init))
+    const response = await fetchBridge(path, { method: 'GET', signal })
     if (response.ok) {
       const value: unknown = await response.json()
       if (isNativeStatus(value)) return value

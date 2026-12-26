@@ -47,6 +47,9 @@ importers:
       '@miorin/cs-ai-acronyms':
         specifier: 0.1.0
         version: 0.1.0
+      '@miorin/dsh-http-bridge':
+        specifier: 0.1.0
+        version: 0.1.0
       '@miorin/dsh-plugin-knobs-ui':
         specifier: 0.1.3
         version: 0.1.3(react@19.3.1)
@@ -468,6 +471,10 @@ packages:
   '@miorin/cs-ai-acronyms@0.1.0':
     resolution: {integrity: sha512-WPTZG+nnhk+InaLS2TPNr/8joKZikDo5znG4UWN8FtfnA6MMCxombdqOpuVgNQ5ZAxopG0uFs4sCoZzqu7rKQQ==}
     engines: {node: '>=22.18.0'}
+
+  '@miorin/dsh-http-bridge@0.1.0':
+    resolution: {integrity: sha512-02V5r4sP9oNd2WmQR5/uyxKd7ELdz9Uxl+L5OWKJ/TNdgC2UanCP/M84tb4YtSypHdslyPAENYVCMyljLRbv0g==}
+    engines: {node: ^22.18.0 || >=24.11.0}
 
   '@miorin/dsh-plugin-knobs-ui@0.1.3':
     resolution: {integrity: sha512-Z25eSiQJZucDhzb814P+0BzVrW4e/hurNeyeYauQ14QAkLt95gUPvVbiQaAW/HcMBOCy2knx1/jVDmkhHYpcCw==}
@@ -1097,6 +1104,8 @@ snapshots:
   '@eslint-community/regexpp@4.12.4': {}
 
   '@miorin/cs-ai-acronyms@0.1.0': {}
+
+  '@miorin/dsh-http-bridge@0.1.0': {}
 
   '@miorin/dsh-plugin-knobs-ui@0.1.3(react@19.3.1)':
     dependencies:

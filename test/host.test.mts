@@ -60,7 +60,7 @@ async function fixture(t, name, setup?, bundle = root) {
     if (!route) return undefined
     assert.equal(route.path, STATUS_PATH)
     assert.deepEqual(route.methods, ['GET'])
-    const response = await route.fetch()
+    const response = await route.fetch(new Request(`http://127.0.0.1${STATUS_PATH}`, { method: 'GET' }))
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const body = await response.json()
     assert.ok(isNativeStatus(body))

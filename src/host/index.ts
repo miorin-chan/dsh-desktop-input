@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-settings'
 // Bundled from @deepseek-ai/schemastery 3.20.2-alpha.3, src/index.ts (array, boolean, object, string).
 import z from '@deepseek-ai/schemastery'
+import { jsonResponse, registerFetchRoute } from '@miorin/dsh-http-bridge/host'
 import { targets } from '../../platforms/targets.mjs'
 import { STATUS_PATH, type NativeStatus } from '../status.js'
 import {
@@ -42,10 +43,13 @@ export const Config = z.object({
 export function apply(ctx: Context, config: HostConfig = Config({})): void {
   let status: NativeStatus = { state: 'web' }
   ctx.inject(['connection'], scope => {
-    scope.effect(() => scope.connection.fetch.register({
-      path: STATUS_PATH, methods: ['GET'], requestBody: 'buffered',
-      async fetch() { return Response.json(status, { headers: { 'Cache-Control': 'no-store' } }) },
-    }), 'desktop-input: status')
+    registerFetchRoute(scope, {
+      path: STATUS_PATH,
+      methods: ['GET'],
+      requestBody: 'buffered',
+      description: 'desktop-input: status',
+      handle: () => jsonResponse(status),
+    })
   })
   ctx.inject(['settings'], scope => {
     scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber))
