@@ -3,6 +3,7 @@
 - [产品设计](../DESIGN.md)记录目标体验与成功标准。
 - [使用说明](../README.zh.md)介绍配置与操作，[项目约定](../AGENTS.md)记录开发与验证规则。
 - [Windows 上屏实验](#windows-上屏实验)仅用于验证标准编辑框，独立于 Mac 插件运行。
+- [Linux 上屏实验](#linux-上屏实验)分别验证 X11 与 Wayland 下的 GTK 输入框。
 
 ## 进程与窗口
 
@@ -181,3 +182,40 @@ GOOS=windows GOARCH=amd64 go build -trimpath -o "${TMPDIR:?}/desktop-input-probe
 ```
 
 Windows x64 上也可在该目录直接运行 `go run .`。
+
+## Linux 上屏实验
+
+在有 D-Bus 会话和 AT-SPI 无障碍服务的 Linux 图形桌面运行。
+需要 Python 3.9 或更新版本、PyGObject、GTK 3 和 AT-SPI 2 的类型库。
+在 Debian 或 Ubuntu 上，对应的包通常是 `python3-gi`、`gir1.2-gtk-3.0`、`gir1.2-atspi-2.0` 和 `at-spi2-core`。
+使用普通桌面用户，从 `native/linux/` 目录按当前会话选择一条命令，无需安装 DSH 或更换输入法。
+
+```sh
+python3 probe.py x11
+python3 probe.py wayland
+```
+
+程序只允许指定的 GTK 后端。首行应分别显示 `GdkX11Display` 或 `GdkWaylandDisplay`。
+在 Wayland 会话中运行 `x11` 可能走 XWayland，不能据此认定 Wayland 原生路径通过。
+窗口未自动激活时按提示点击测试窗口，运行期间不要输入或切换应用。
+
+控制器只遍历本次子进程的窗口，经 AT-SPI 查找两个 `Gtk.Entry`，核对活动窗口、焦点、可编辑性、光标和选区。
+使用与 Windows 实验相同的初始文本和定稿。
+换焦用例将两个光标放在同一位置，确保控件变化本身会阻止写入。
+通过时退出码为 0，应看到以下四行。
+`changes` 是两个输入框发出的正文变更次数，`sendKeys` 统计回车、激活和粘贴信号。
+
+```text
+PASS insert changes=1 sendKeys=0
+PASS replace changes=2 sendKeys=0
+PASS focus-changed changes=0 sendKeys=0
+PASS caret-moved changes=0 sendKeys=0
+```
+
+替换分两步。程序先在选区末尾插入定稿，复核中间文本、焦点和光标后再删除旧选区。
+两步之间发生变化时会停止，可能同时留下旧文和定稿。
+确认只能使用一次，失败不会自动重试。程序不合成按键或调用剪贴板粘贴。
+GTK 选择文字可能改变桌面的主选区（中键粘贴）。
+在同目录运行 `python3 -B -m unittest -v` 可单独测试中断和失败路径，无需图形环境。
+
+本实验只验证受控 GTK 控件。第三方编辑器、真实浮窗还焦、全局快捷键和输入法候选仍需单独验证。
