@@ -16,7 +16,13 @@ assert.equal(main.name, '@miorin/dsh-desktop-input')
 assert.deepEqual(main.optionalDependencies, Object.fromEntries(targets.map(t => [t.package, t.version])))
 if (!dry) {
   assert.equal(process.env.GITHUB_REPOSITORY, 'miorin-chan/dsh-desktop-input')
-  assert.equal(process.env.GITHUB_REF, `refs/tags/v${main.version}`)
+  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/main')
+    assert.equal(process.env.NPM_RELEASE_VERSION, main.version, 'Enter the exact plugin version to publish')
+  } else {
+    assert.equal(process.env.GITHUB_EVENT_NAME, 'push')
+    assert.equal(process.env.GITHUB_REF, `refs/tags/v${main.version}`)
+  }
 }
 const files = readdirSync('dist', { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.tgz'))
 assert.equal(files.length, targets.length + 1)
@@ -60,29 +66,43 @@ function candidate(target?: Target) {
   return { target, name, version, file, source }
 }
 
+// The version endpoint and the tarball may become public at different times. Only retry reads.
+async function registryRead(url: string, deadline: number, allowMissing = false): Promise<Response> {
+  for (;;) {
+    const res = await fetch(url, { headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(30000) })
+    if (res.ok || (allowMissing && res.status === 404)) return res
+    await res.body?.cancel()
+    if ((res.status !== 404 && res.status !== 429 && res.status < 500) || Date.now() >= deadline) {
+      throw Error(`Registry returned ${res.status} for ${url}`)
+    }
+    await delay(8000)
+  }
+}
+
 async function deliver({ name, version, file, source, target }: ReturnType<typeof candidate>) {
   const spec = `${name}@${version}`
   let bytes = readFileSync(source)
   if (!dry) {
     const url = registry + name.replace('/', '%2f') + '/' + version
-    const lookup = () => fetch(url, { headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(15000) })
-    let res = await lookup()
-    if (res.status === 404) {
+    const deadline = Date.now() + 10 * 60_000
+    let res = await registryRead(url, deadline, true)
+    const publishing = res.status === 404
+    if (publishing) {
+      await res.body?.cancel()
       execFileSync('npx', ['--yes', 'npm@12.2.3', 'publish', source, '--provenance', '--access', 'public',
         '--tag', target ? 'latest' : 'dsh-0.4.0', '--ignore-scripts', '--registry', registry], { stdio: 'inherit' })
-      for (let i = 0; i < 75 && res.status === 404; i++) {
-        await delay(4000)
-        res = await lookup()
-      }
+      console.log(`Waiting for ${spec} on npm`)
+      res = await registryRead(url, deadline)
     }
-    assert.ok(res.ok, `${spec} lookup failed (${res.status})`)
     const info = await res.json()
     assert.equal(info.name, name)
     assert.equal(info.version, version)
     assert.equal(info.repository.url, main.repository.url)
     assert.equal(new URL(info.dist.tarball).origin, new URL(registry).origin)
-    const response = await fetch(info.dist.tarball, { signal: AbortSignal.timeout(30000) })
-    assert.ok(response.ok, `${spec} download failed (${response.status})`)
+    if (publishing || !target) {
+      assert.equal(info.dist.integrity, 'sha512-' + createHash('sha512').update(bytes).digest('base64'), `${spec} differs from the build`)
+    }
+    const response = await registryRead(info.dist.tarball, deadline)
     bytes = Buffer.from(await response.arrayBuffer())
     assert.equal('sha512-' + createHash('sha512').update(bytes).digest('base64'), info.dist.integrity)
   }

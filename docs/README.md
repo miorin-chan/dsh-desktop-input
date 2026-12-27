@@ -106,8 +106,11 @@ Ubuntu 在 Xvfb 和 Openbox 中验证真实 GTK 控件与 Host 管道。
 再用 `node platforms/smoke.mts <解压后的主包目录>` 在目标桌面验证启动。
 
 首次绑定由维护者在插件根目录运行 `node platforms/bootstrap-oidc.mts` 并完成 npm 验证。
-版本标签触发的发布阶段按精确版本取用平台包，主包使用 `dsh-0.4.0` 通道。
-GitHub Release 同时提供四个 npm 压缩包和三份预装依赖的离线目录归档，供受限网络和新版本等待期内使用。
+新增平台时可按目标单独登记，例如 `node platforms/bootstrap-oidc.mts win32-x64 linux`，保留其他包的原有权限。
+手动从 `main` 发布到 npm 时，保持 `native_x64` 关闭，将 `npm_version` 设为主包的精确版本。
+留空只运行验收。三端通过后，工作流复用已发布的精确平台版本，逐个下载校验，再将主包发布到 `dsh-0.4.0` 通道。
+每包最多等待十分钟，等待期间只重试读取。
+推送版本标签还会创建或更新 GitHub Release，附上四个 npm 压缩包和三份预装依赖的离线目录归档。
 
 1. 工作区工具按一级目录发现项目，因此由仓库的发布流程显式编排多个产物的构建和发布。
    为每个 npm 包单独绑定可信发布权限（OIDC）。
