@@ -3,14 +3,19 @@
 - [产品设计](../DESIGN.md)记录目标体验与成功标准。
 - [使用说明](../README.zh.md)介绍配置与操作，[项目约定](../AGENTS.md)记录开发与验证规则。
 - [按平台交付](#按平台交付)说明主包与原生组件的分工、加载过程和发布顺序。
-- [Windows 上屏实验](#windows-上屏实验)仅用于验证标准编辑框，独立于 Mac 插件运行。
-- [Linux 上屏实验](#linux-上屏实验)分别验证 X11 与 Wayland 下的 GTK 输入框。
+- [Windows 上屏实验](#windows-上屏实验)说明 WebView2 的运行条件、可写控件和实机测试。
+- [Linux 上屏实验](#linux-上屏实验)说明系统依赖、X11 与 Wayland 的入口以及 GTK 输入框验证。
 
 ## 按平台交付
 
 本节是[单插件交付设计](../DESIGN.md#一个插件按平台交付)的实现方案。
-当前只构建 `darwin-arm64`。主包保留 `bin/panel.js`，AppKit 辅助进程随匹配的平台包交付。
-Windows 和 Linux 仍处于实验阶段，下文对两者的要求用于未来接入。
+主包 `0.1.1` 保留 `bin/panel.js`，三种辅助进程分别随匹配的平台包交付。
+
+| 平台包后缀 | DSH Host | 窗口和编辑器 | 直接写回 |
+| --- | --- | --- | --- |
+| `darwin-arm64` | macOS 14 及以上，arm64 | AppKit 和 WKWebView | Mac 辅助功能，另有仅核对窗口的例外 |
+| `win32-x64` | Windows x64 | Win32 和 WebView2 Runtime 123 及以上 | 标准 Unicode `EDIT` |
+| `linux` | Linux x64 或 arm64 | GTK 3 和 WebKitGTK 4.1 | AT-SPI 2 可编辑文本控件 |
 
 ### 构建与安装
 
@@ -23,19 +28,21 @@ Host 内联这份清单。`scripts/platform.mts` 拒绝重复目标，核对开�
 | 平台包，如 `@miorin/dsh-desktop-input-darwin-arm64` | 普通 npm 依赖。只带本目标预构建程序、必要资源、许可和可解析的清单。没有 DSH 条目、设置或安装脚本。 |
 
 主包在 `optionalDependencies` 中逐个锁定平台包的精确版本。
-pnpm 根据平台包的 `os`、`cpu` 筛选压缩包，Linux 在二进制依赖特定 C 库时增加 `libc`。
-若某个实现完全与架构无关，可只限定系统并列明系统依赖。
+pnpm 根据平台包的 `os`、`cpu` 筛选压缩包。
+Linux 使用纯 Python zipapp，两个架构共用一份程序，由系统提供动态库。
 包管理器仍可能查询所有候选版本，锁文件也可能记录其他目标。
 显式配置 `supportedArchitectures` 可以预装多个目标。
 安装器只知道安装环境，无法按 Web 或桌面配置过滤下载。
 
 按[开发验证](../README.zh.md#开发验证)安装依赖。
-工作区的 pnpm 覆盖规则把平台包链接到 `bin/darwin-arm64/`。
+工作区的 pnpm 覆盖规则把平台包链接到各自的 `bin/<平台包后缀>/`。
 首次安装时目标目录可能还不存在，`prepare` 构建后会验证链接。
-`npm run build` 生成本机程序并检查架构及本地签名。
+`npm run build` 生成本机程序。Mac 检查 arm64 和本地签名，Windows 检查 PE 架构与 GUI 子系统，Linux 校验归档内容。
 `npm run pack:platform` 在独立的 `bin/delivery-*/` 目录中打包，去除开发依赖和脚本。
-编译目标下限为 macOS 14。直接在源码根目录运行 `npm pack` 只用于清点文件，仍会保留开发清单。
-离线链接同目录下的 `desktop-input/`，复制时保留预装的 `node_modules` 和执行权限。
+在 Apple 芯片的 Mac 上备好 Swift 6、Go 1.22 及以上和 Python 3.9 及以上，执行 `npm run pack:all` 生成四份 npm 包。
+`node scripts/platform.mjs --all --check` 复查三个组件。
+直接在源码根目录执行 `npm pack` 仅用于清点文件，仍会保留开发清单。
+离线链接所选目标的 `desktop-input/`，复制时保留预装的 `node_modules` 和执行权限。
 单个主包压缩包不含原生程序。开发链接、离线目录和常规安装共用以下解析过程。
 
 ### 从启用到就绪
@@ -44,9 +51,10 @@ pnpm 根据平台包的 `os`、`cpu` 筛选压缩包，Linux 在二进制依赖�
    插件先检查启动器提供的 `profileContext.name`，仅本机 `desktop` 进入解析流程。
    按 Host 的 `process.platform`、`process.arch` 和必要的系统库条件选出唯一目标。
    浏览器、物理 CPU 型号和继承的环境变量不决定目标。
-2. 以主包入口为基准，用 `createRequire(import.meta.url).resolve()` 定位目标包显式导出的清单。
+2. 解析主包入口的真实路径，用 `createRequire` 相对该入口定位目标包显式导出的清单。
    核对包名、精确版本、目标、协议、后端和入口。
-   解析符号链接后，检查指定入口是平台包真实目录内的可执行普通文件。
+   解析符号链接后，检查入口是平台包真实目录内的普通文件。
+   Mac 和 Windows 检查执行权限，Linux 检查可读性并用 `/usr/bin/python3 -I` 启动。
    对照包内 SHA-256 摘要发现文件损坏。摘要与程序来自同一包，来源可信度仍取决于安装渠道。
    不拼接 pnpm 存储目录，不从工作目录、`PATH` 或其他架构中搜索替代程序。
 3. Host 将主包内面板的绝对路径传给原生进程，沿用私有管道和 `ctx.effect` 生命周期。
@@ -60,7 +68,7 @@ pnpm 根据平台包的 `os`、`cpu` 筛选压缩包，Linux 在二进制依赖�
 Linux 同一目标包覆盖 X11 和 Wayland，连接显示服务后按实际后端初始化快捷键、窗口激活与辅助功能。
 Wayland 会话可能同时提供 XWayland，不能只看 `DISPLAY`。
 通过 Linux 准入的 WSL 或无图形会话仍需检查本机桌面能力。
-Windows 优先使用系统 WebView2，缺失时提示补齐运行环境。
+Windows 使用系统 WebView2，缺失或版本过低时提示补齐运行环境。
 各平台的窗口级写入例外遵循[产品边界](../DESIGN.md#共用浮窗与本机能力)。
 
 ### 失败处理
@@ -87,11 +95,16 @@ Host 通过 Connection 注册仅所有者可访问的 `GET /api/desktop-input/st
 
 ### 发布与验收
 
-两个 npm 包通过同一仓库的 `publish.yml` 发布。
+四个 npm 包共用仓库的 `publish.yml`。工作流在 Apple 芯片的 Mac 上构建并预检，再将离线包交给两台测试机。
+Windows 运行 WebView2 启停及快捷键检查，Ubuntu 在 Xvfb 和 Openbox 中验证真实 GTK 控件与 Host 管道。
+两端都用 DSH 加载器验证离线包的桌面和 Web 配置。
+本地可将一次 `pack:all` 生成的四个 `.tgz` 放进空的 `dist/`，运行 `node platforms/publish.mts --dry-run`。
+预演只读取本地包，将各平台的完整离线归档写入 `release/`，
+再用 `node platforms/smoke.mts <解压后的主包目录>` 在目标桌面验证启动。
+
 首次绑定由维护者在插件根目录运行 `node platforms/bootstrap-oidc.mts` 并完成 npm 验证。
-推送版本标签后，工作流在 Apple 芯片的 Mac 上构建并测试。
-平台包按精确版本取用，主包使用 `dsh-0.4.0` 通道。
-GitHub Release 同时提供两个 npm 压缩包和预装依赖的离线目录归档，供受限网络和新版本等待期内使用。
+版本标签触发的发布阶段按精确版本取用平台包，主包使用 `dsh-0.4.0` 通道。
+GitHub Release 同时提供四个 npm 压缩包和三份预装依赖的离线目录归档，供受限网络和新版本等待期内使用。
 
 1. 工作区工具按一级目录发现项目，因此由仓库的发布流程显式编排多个产物的构建和发布。
    为每个 npm 包单独绑定可信发布权限（OIDC）。
@@ -107,51 +120,64 @@ GitHub Release 同时提供两个 npm 压缩包和预装依赖的离线目录归
 
 ## 进程与窗口
 
-DSH Host 通过 `profileContext.name` 识别桌面配置，在 macOS 上用 Cordis 的 `ctx.effect` 管理一个辅助进程。
-AppKit 创建单个无标题栏面板，在不持久化的 WKWebView 内加载本地打包的 React 入口，禁止网页发起网络请求和外部导航。
-编辑器就绪、菜单栏入口可用后，辅助进程写出一行不超过 1024 字节的 JSON。
-首包包含 `type: ready`、`protocol: 1`、`backend: appkit` 和 `capabilities`。
+DSH Host 通过 `profileContext.name` 识别桌面配置，用 Cordis 的 `ctx.effect` 管理一个辅助进程。
+各端在本地 WebView 内加载共用 React 入口，禁止网页发起网络请求和外部导航。
+Mac 和 Linux 使用非持久会话，Windows 使用 InPrivate，WebView2 仍会创建用户数据目录。
+面板通过 WKWebView 的带回复消息、WebView2 的 `chrome.webview` 或 WebKitGTK 的脚本消息与本机窗口通信，
+服务请求和目标应用的写回操作分别处理。
+编辑器就绪、桌面入口可用后，辅助进程写出一行不超过 1024 字节的 JSON。
+首包包含 `type: ready`、`protocol: 1`、`backend`（`appkit`、`webview2` 或 `webkitgtk`）和 `capabilities`。
 Host 确认后才下发快捷键与偏好。能力变化时只发送 `type: capabilities` 和完整的 `capabilities`。
 
 | 能力 | 含义 |
 | --- | --- |
-| `accessibility` | 辅助功能是否已授权。每次上屏仍需复核目标。 |
-| `microphone` | `prompt` 待授权、`granted` 已授权且有设备、`denied` 拒绝、`unavailable` 受限或不可用。 |
-| `shortcuts` | `off` 未配置、`available` 全部注册成功、`limited` 有一项或多项未生效。 |
+| `accessibility` | Mac 检查辅助功能授权，Windows 表示可尝试标准控件，Linux 检查 AT-SPI 服务。每次上屏仍需复核目标。 |
+| `microphone` | `prompt` 待确认、`granted` 可用、`denied` 拒绝、`unavailable` 受限或不可用。 |
+| `shortcuts` | `off` 未配置、`available` 全部注册成功、`limited` 有一项或多项未生效。Linux 还可报告 `unsupported`。 |
+| `session` | 只由 Linux 上报，取值为 `x11` 或 `wayland`。Wayland 的 `shortcuts` 必须为 `unsupported`。 |
 
-授权回调、辅助功能通知、应用激活和快捷键变更会触发复查，另有约 30 秒的定时复查。
-状态检查不会启动录音或请求授权。停用时 Host 取消请求，关闭管道并等待进程退出，超过 1.5 秒强制终止。
+辅助进程在更新快捷键及定时检查时复查能力。
+Mac 另在授权回调、辅助功能通知和应用激活时复查。状态检查不会启动录音或请求授权。
+停用时 Host 取消请求，关闭管道并等待进程退出，超过 1.5 秒强制终止。
 Host 消失时，辅助进程读到 EOF 退出。
 
 `src/panel/` 使用 `@miorin/dsh-voice-dictation` 的听写状态机、React 控件和行内审阅。
-WebKit 管理草稿、选区、输入法和编辑撤销。面板为共享控件提供按钮与图标，外观跟随 Mac。
+WebView 管理草稿、选区、输入法和编辑撤销。面板为共享控件提供按钮与图标，外观跟随系统。
 界面语言通过 Host 观察 DSH `settings` 中的 `locale.preference` 及 `settings/document-updated` 事件，
-经管道推送给辅助进程，同步更新浮窗文案、语音控件提示与菜单栏标题及工具提示。
-DSH 未设置语言时回退到 macOS `Locale.preferredLanguages` 和英文；已设置但不属于插件支持的八种语言时回退为英文。
-Host 通过 `Config.shortcuts`（唤起快捷键，默认 `['Control+Option+Space']`，
-`volatile()`）、`Config.dictationShortcuts`（录音快捷键，默认 `['Dictation']`，
-`volatile()`）与 `Config.autoDictate`（默认 `false`，`volatile()`）提供两组互斥快捷键和「打开时默认语音输入」开关，
-并以 `Config.compatInsert`（默认 `true`，`volatile()`）提供「识别不到输入框时仍然上屏」开关，
-Client 在 `plugins.bundle.config` 详情页渲染对应设置项（并调用 `settings.configure({ auto: false })` 禁用自动表单）。
+经管道推送给辅助进程，同步更新浮窗文案、语音控件提示与桌面入口。
+DSH 未设置语言时按系统或浏览器语言列表选择，找不到支持的语言时回退为英文。
+
+Host 通过 `Config.shortcuts` 和 `Config.dictationShortcuts` 提供两组互斥快捷键。
+Windows 与 X11 默认使用 Ctrl+Alt+Space 和 Ctrl+Alt+D，配置中的 `Option` 表示 Alt，苹果听写键仅限 Mac。
+Wayland 使用桌面键盘按钮，隐藏全局键设置，保留切回 X11 时的原配置。
+`Config.autoDictate` 控制「打开时默认语音输入」，默认关闭。
+`Config.compatInsert` 只在 Mac 显示并生效，默认开启。
+Client 在 `plugins.bundle.config` 详情页渲染设置，Host 调用 `settings.configure({ auto: false })` 禁用自动表单。
 在详情页录入快捷键时会调用可选的 `shortcuts.recording(true/false)` 暂缓宿主快捷键拦截，
-跨组录入同一按键时会自动从另一组移除。
+跨组录入或移动同一按键时，带着配置版本一次更新两组，避免只移除原键。
 配置变更经 `loader/volatile-update` 实时推送 `shortcuts`（`{ toggle, dictation }`）、
-`autoDictate` 和 `compatInsert` 事件给辅助进程，无需重启或丢弃草稿。
-唤起浮窗时原生端发送 `open` 事件（附带 `canDictate` 与 `forceDictate`）：
-菜单栏与唤起快捷键置 `forceDictate: false`（仅在普通目标、`unsupported`、
-`hidden` 或 `permission` 时置 `canDictate: true`，由 `autoDictate` 与空草稿决定是否静默预检 `catalog` 并自动开始听写）；
+`autoDictate` 和仅限 Mac 的 `compatInsert` 事件，无需重启或丢弃草稿。
+
+唤起浮窗时原生端发送 `open` 事件，附带 `canDictate` 与 `forceDictate`。
+桌面入口与唤起快捷键置 `forceDictate: false`，由目标状态、
+`autoDictate` 与空草稿决定是否静默预检 `catalog` 并自动开始听写。
 录音快捷键在无待核对上屏警告且未聚焦/受保护时直接响系统提示音而不弹窗，
 成功捕获目标时置 `forceDictate: true` 直接收起选区到末尾并开始录音。
 面板已打开时，菜单栏图标仍直接收起窗口，唤起与录音快捷键改为发送 `shortcut`（`'toggle'` / `'dictation'`）信号：
 `'toggle'` 在空草稿时直接关闭，有草稿时直接上屏关闭，
 录音/转写/润色中则置位 `pendingClose` 等落盘后自动上屏关闭（无法上屏、冲突或错误时经 `beep` 提示并保留浮窗）；
 `'dictation'` 会解除 `pendingClose`，在录音中停录落稿，在空闲或提示态下开始下一段录音。
-开始编辑、`Esc` 与 `⇧⌘D` 同样解除 `pendingClose`。
+开始编辑、`Esc` 与浮窗内听写键（Mac 上为 `⇧⌘D`，其余为 `Ctrl+Shift+D`）同样解除 `pendingClose`。
 本地「合并缩写」调用 `@miorin/text-morphisms` 和内置缩写表，使用同一套对照控件。
 浮窗最宽 872 点，默认单行及空草稿听写高 50 点。
-折行、带草稿听写和审阅时向上展开，不改变已有正文宽度，正文达到 336 点后在编辑区内滚动。
+折行、带草稿听写和审阅时展开，正文达到 336 点后在编辑区内滚动。
+Wayland 的窗口位置由合成器决定。
 
 ## 唤起与上屏
+
+以下两节描述 Mac 的具体路径。Windows 和 Linux 会在浮窗收起后复核原输入框，详细约束见各自的上屏实验。
+
+### Mac 快捷键与编辑控件
 
 默认唤起快捷键为 ⌃⌥Space，默认录音快捷键为苹果听写键（F5，虚拟键码 `176` / `0xB0`），菜单栏键盘图标保持纯开/关入口。
 原生端 `native/macos/Shortcut.swift` 采用按需双后端并保留角色（`toggle` / `dictation`，
@@ -220,7 +246,8 @@ DSH 和 Electron 应用确定会公开控件，只是可能来不及，因此不
 ## 听写和润色
 
 点击麦克风后读取 DSH 的语音服务与语言。云端识别先显示服务名和数据用途，确认后再申请系统权限。
-AVFoundation 在串行队列中采集单声道 16 kHz PCM16，每 800 帧计算一次均方根振幅，向 80 条刻度追加一条。
+Mac 使用 AVFoundation，Windows 使用 WinMM，Linux 使用 GStreamer 和 PulseAudio 接口。
+三端统一为单声道 16 kHz PCM16，录音期间向面板报告电平，停止后封装为 WAV。
 系统启用减少动态效果时，降低波形更新频率并取消横向滚动。
 音频只留在内存中，时长上限取服务设置与 120 秒中的较小值。
 取消、录音中失焦或设备中断都会丢弃音频。
@@ -239,11 +266,19 @@ AVFoundation 在串行队列中采集单声道 16 kHz PCM16，每 800 帧计算�
 
 `npm test` 在一次性目录用 DSH Loader 加载插件真实补丁，验证 Web 和桌面分支、
 进程启停、管道取消、识别器变化与润色请求边界。
+在目标系统验收离线包时，先在源码根目录运行 `pnpm install --frozen-lockfile --ignore-scripts`。
+将环境变量 `DSH_INPUT_TEST_BUNDLE` 设为解压后的 `desktop-input` 目录的绝对路径，再从源码根目录运行以下命令。
+测试将插件链接到临时配置，检查 Web 不启动、桌面能就绪、切换快捷键不重启、停用与退出后进程消失。
+
+```sh
+node --test --test-name-pattern='desktop disable|Web profile loads' test/host.test.mts
+```
+
 macOS 自测使用静音采样缓冲、模拟电平和服务回复，驱动实际 WebKit 界面，并用真实的 AppKit 窗口验证「未公开控件」的判断。
 给 `bin/darwin-arm64/bin/desktop-input "$PWD/bin/panel.js" --self-test` 设置 `DSH_INPUT_TEST_OUTPUT` 为已有的空目录，
 可导出明暗截图与电平变化帧。
 跨应用验收应覆盖原位插入、选区替换、焦点返回、切换应用、快捷键冲突、权限拒绝和不支持的编辑控件。
-在 DSH 桌面版的空白会话输入栏上屏一段带表情的中文，再从中间插入文字，选中新增部分并替换为多行内容。
+Mac 上在 DSH 桌面版的空白会话输入栏上屏一段带表情的中文，再从中间插入文字，选中新增部分并替换为多行内容。
 每次确认草稿仅更新一次、光标位于新增内容末尾、会话未发送。
 浮窗打开后移动原光标，应拒绝写入并显示原草稿。
 保持「识别不到输入框时仍然上屏」默认开启，在微信「文件传输助手」中依次验证单行插入、
@@ -252,16 +287,27 @@ macOS 自测使用静音采样缓冲、模拟电平和服务回复，驱动实�
 
 ## Windows 上屏实验
 
-这个独立程序在 Windows x64 桌面上启动一个子进程，创建两个内容相同的标准 `EDIT` 编辑框。
-控制器只向子进程报告的编辑框发送消息，逐次检查进程归属，确认时复核前台窗口、焦点控件与选区。
-程序只用 `EM_REPLACESEL` 提交固定文本，不使用剪贴板或模拟键盘。
-确认只能使用一次，超时也不重试。仅测试框会被全文回读，控制台只报告检查结果。
-实验不注册热键，不安装到 DSH，也不参与 Mac 构建。
+Windows x64 组件使用资源管理器通知区域和 `RegisterHotKey`。
+需安装 Microsoft Edge WebView2 Runtime 123 或更新版本。
+组件以当前用户身份运行，使用系统 WinMM 录音。
+托盘图标重建时先尝试更新，失败再添加或稍后重试，保留内存中的草稿。
+本地交叉编译的程序未签名。
 
-在交互式 Windows 桌面打开 PowerShell，从可执行文件所在目录运行，普通用户权限即可。
+上屏只接受可编辑的标准 Unicode `EDIT`，拒绝已识别的终端、密码框、只读及自动转换文本的控件。
+确认时先把原窗口带回前台，等待应用恢复键盘焦点。
+重新核对进程及其创建时间、线程、窗口、控件、选区、长度、容量和修改标志。
+单行拒绝换行，多行将换行编码为 CRLF。使用一次 `EM_REPLACESEL`，核对新长度、控件身份和光标位置。
+这些元数据无法排除同长度、相同选区的内容变更。结果不明时保留草稿，不补发。
+自绘控件和 `RichEdit` 可手动复制。
+
+在交互式 Windows 桌面用 PowerShell 进入解压后的 `desktop-input` 目录。
+以下检查使用普通用户权限，只向独立子进程创建的两个 `EDIT` 测试框写入固定文本。
+仅测试框会被全文回读，控制台只报告检查结果。
 
 ```powershell
-.\desktop-input-probe-windows-x64.exe
+$env:DSH_INPUT_EXE = (Resolve-Path '.\node_modules\@miorin\dsh-desktop-input-win32-x64\bin\desktop-input.exe').Path
+$env:DSH_INPUT_PANEL = (Resolve-Path '.\bin\panel.js').Path
+& $env:DSH_INPUT_EXE --probe | Out-Host
 $LASTEXITCODE
 ```
 
@@ -278,31 +324,64 @@ $LASTEXITCODE
 
 每项都会再次尝试同一确认，第二个框必须始终保持 `甲🙂旧文乙`。
 接收端统计两个编辑框收到的回车按键、回车或换行字符及粘贴消息，所有场景都要求 `sendKeys=0`。
-这只能验证测试控件没有收到这些消息。
-复核与写入之间仍有时间间隔，尚未覆盖真实浮窗还焦、微信、浏览器、其他自定义编辑器或应用自己的发送逻辑。
+这个检查不启动 WebView2，也不验证第三方应用的发送逻辑。
 
-从源码复现时，在仓库的 `native/windows/` 目录使用 Go 1.22 或更新版本，无第三方依赖。
-在 Mac 上可执行以下命令。`go test` 用内存模型运行相同场景，另测误发送检测和写入超时。
-交叉编译与静态检查均不会执行 Win32 调用。
+若另有插件源码和 Go 1.22 或更新版本，保留以上两个环境变量，切换到源码根目录执行以下命令。
+第一轮加载实际面板，检查启动期间关闭管道、就绪、注册或撤销 F20 和正常退出。
+第二轮在临时面板副本上驱动选区替换，要求真实窗口在前台，核对只写一次、没有发送按键且原框恢复焦点。
 
-```sh
-go test -v ./...
-GOOS=windows GOARCH=amd64 go vet ./...
-GOOS=windows GOARCH=amd64 go build -trimpath -o "${TMPDIR:?}/desktop-input-probe-windows-x64.exe" .
+```powershell
+go -C native/windows test -count=1 -v -run TestWindowsPanel
+$env:DSH_INPUT_INTERACTIVE = '1'
+go -C native/windows test -count=1 -v -run TestWindowsPanel
+Remove-Item Env:DSH_INPUT_INTERACTIVE
 ```
 
-Windows x64 上也可在该目录直接运行 `go run .`。
+Windows 上也可在 `native/windows/` 运行 `go run . --probe`。
+Go 模块依赖和第三方许可随源码维护。在 Mac 上可在该目录执行以下命令。
+竞态测试覆盖录音状态、热键解析、管道和受控目标，交叉编译与静态检查不会执行 Win32 调用。
+
+```sh
+go mod verify
+go test -race ./...
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./...
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o "${TMPDIR:?}/desktop-input.test.exe"
+```
 
 ## Linux 上屏实验
 
-在有 D-Bus 会话和 AT-SPI 无障碍服务的 Linux 图形桌面运行。
-需要 Python 3.9 或更新版本、PyGObject、GTK 3 和 AT-SPI 2 的类型库。
-在 Debian 或 Ubuntu 上，对应的包通常是 `python3-gi`、`gir1.2-gtk-3.0`、`gir1.2-atspi-2.0` 和 `at-spi2-core`。
-使用普通桌面用户，从 `native/linux/` 目录按当前会话选择一条命令，无需安装 DSH 或更换输入法。
+Linux 组件在本地图形会话中使用系统 `/usr/bin/python3`（3.9 及以上）、PyGObject、
+GTK 3 和 WebKitGTK 4.1（引擎 2.46 及以上）。
+以下是 Debian 或 Ubuntu 上常见的系统包。
+浮窗需要第一行，其余按所需功能安装。
+
+| 功能 | 系统包或服务 |
+| --- | --- |
+| 编辑器 | `python3`、`python3-gi`、`gir1.2-gtk-3.0`、`gir1.2-webkit2-4.1` |
+| 上屏 | D-Bus 用户会话、`gir1.2-atspi-2.0`、`at-spi2-core` 和目标应用的无障碍接口 |
+| X11 全局键 | `libxcb1` |
+| Wayland 不抢焦按钮 | `gir1.2-gtklayershell-0.1` 和支持该协议的合成器，可选 |
+| 录音 | `gir1.2-gstreamer-1.0`、`gstreamer1.0-plugins-base`、`gstreamer1.0-pulseaudio` 和 PulseAudio 或 `pipewire-pulse` |
+
+X11 通过 XCB 被动注册全局键。Wayland 不尝试截获 XWayland 按键。
+在支持 GtkLayerShell 的桌面，键盘按钮不会获得键盘焦点。
+其他 Wayland 桌面可能在按下按钮时切换焦点，因此仅在指针移入时记住目标，最多两秒，离开即清除。
+若点击抢走焦点，先隐藏按钮再等待原输入框重新获得焦点并复核原选区。
+点击过迟或位置改变时仍可编辑和复制。
+Weston 重新显示按钮后可能需要再点回原框。
+
+确认上屏先隐藏浮窗，最多等 600 毫秒让目标自然恢复焦点。
+复核进程、窗口及标题指纹、控件、可编辑状态、长度、光标和选区。
+仅支持公开 `Text` 和 `EditableText` 接口的 `ENTRY` 或 `TEXT` 控件，拒绝密码框及可识别的终端。
+最多提交 32,767 个 Unicode 字符，只有明确声明多行的目标允许换行。
+无法确认时保留草稿。
+
+验证受控控件时，在有 D-Bus 和 AT-SPI 的桌面中使用普通用户，从源码 `native/linux/` 按会话选择一条命令。
+测试程序与交付包使用同一套目标判断和写入逻辑，无需安装 DSH 或更换输入法。
 
 ```sh
-python3 probe.py x11
-python3 probe.py wayland
+python3 -B probe.py x11 --extra
+python3 -B probe.py wayland --extra
 ```
 
 程序只允许指定的 GTK 后端。首行应分别显示 `GdkX11Display` 或 `GdkWaylandDisplay`。
@@ -312,7 +391,7 @@ python3 probe.py wayland
 控制器只遍历本次子进程的窗口，经 AT-SPI 查找两个 `Gtk.Entry`，核对活动窗口、焦点、可编辑性、光标和选区。
 使用与 Windows 实验相同的初始文本和定稿。
 换焦用例将两个光标放在同一位置，确保控件变化本身会阻止写入。
-通过时退出码为 0，应看到以下四行。
+通过时退出码为 0。前四项检查单行输入，后四项检查 `Gtk.TextView` 多行插入、正反向替换和密码框拒写。
 `changes` 是两个输入框发出的正文变更次数，`sendKeys` 统计回车、激活和粘贴信号。
 
 ```text
@@ -320,12 +399,22 @@ PASS insert changes=1 sendKeys=0
 PASS replace changes=2 sendKeys=0
 PASS focus-changed changes=0 sendKeys=0
 PASS caret-moved changes=0 sendKeys=0
+PASS multiline changes=1 sendKeys=0
+PASS multiline-replace changes=2 sendKeys=0
+PASS multiline-reverse changes=2 sendKeys=0
+PASS password protected
 ```
 
-替换分两步。程序先在选区末尾插入定稿，复核中间文本、焦点和光标后再删除旧选区。
+替换分两步。程序先在选区末尾插入定稿，只回读新增片段，复核长度、焦点、光标和选区后再删除旧选区并复查。
 两步之间发生变化时会停止，可能同时留下旧文和定稿。
 确认只能使用一次，失败不会自动重试。程序不合成按键或调用剪贴板粘贴。
-GTK 选择文字可能改变桌面的主选区（中键粘贴）。
+GTK 选择文字或组字可能改变 X11 主选区（中键粘贴），原应用清除选区时拒绝写入。
+保留草稿，重新选中原文后再开窗确认。
 在同目录运行 `python3 -B -m unittest -v` 可单独测试中断和失败路径，无需图形环境。
 
-本实验只验证受控 GTK 控件。第三方编辑器、真实浮窗还焦、全局快捷键和输入法候选仍需单独验证。
+已在 arm64 虚拟机中对 X11、Weston 和 Sway 验证受控 GTK 控件及真实 WebKitGTK 浮窗。
+X11 上用 IBus 智能拼音和 Fcitx 5，Sway 上用 Fcitx 5，输入 `nihao` 后空格选词只更改草稿，另按 Enter 才向原框插入一次。
+Weston 测试使用 Fcitx 5 的 GTK 3 前端，停用其 Wayland 扩展以免与桌面输入面板争用。
+在这两种嵌套 Wayland 桌面上，IBus 的独立 GTK 候选窗会令浮窗失焦收起。
+虚拟声源与模拟服务可覆盖录音到自动润色的请求流程。
+实机仍需检查设备授权、真实语音服务和目标应用自身的输入行为。

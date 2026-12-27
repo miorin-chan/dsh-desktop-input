@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1
+
+Desktop input now includes a Windows x64 tray editor and a Linux x64/arm64 editor for X11 and Wayland.
+The main plugin selects the native component and reports missing system requirements in eight languages.
+Windows uses WebView2 123+ and writes to standard Unicode EDIT controls.
+Linux requires GTK 3 and WebKitGTK 4.1 (2.46 or later) and writes through AT-SPI.
+Use the keyboard button on Wayland.
+On Windows and X11, press Ctrl+Alt+Space to open the editor or Ctrl+Alt+D for dictation.
+
+Text stays available to copy when the original selection cannot be confirmed.
+If insertion is uncertain, check the original field before pasting.
+Linux replacements can take two steps. The Windows executable is unsigned.
+The Apple silicon helper remains at 0.1.0.
+
 ## 0.1.0
 
 Initial release for DSH Desktop on Apple silicon, targeting macOS 14 or later.
