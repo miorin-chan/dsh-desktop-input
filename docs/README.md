@@ -99,6 +99,8 @@ Host 通过 Connection 注册仅所有者可访问的 `GET /api/desktop-input/st
 Windows x64 和 Ubuntu x64 各自从源码构建并启动本机组件，再用 DSH 加载器验证离线包的桌面和 Web 配置。
 Windows 验证 WebView2 启停、快捷键、受控 `EDIT` 写入和还焦。
 Ubuntu 在 Xvfb 和 Openbox 中验证真实 GTK 控件与 Host 管道。
+在 `main` 手动运行工作流时，勾选 `native_x64` 可让这两台测试机各自打包、解压并验收，无需等待 Mac。
+普通推送仍然验收 Mac 构建的共享归档。
 本地可将一次 `pack:all` 生成的四个 `.tgz` 放进空的 `dist/`，运行 `node platforms/publish.mts --dry-run`。
 预演只读取本地包，将各平台的完整离线归档写入 `release/`，
 再用 `node platforms/smoke.mts <解压后的主包目录>` 在目标桌面验证启动。

@@ -5,12 +5,18 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      native_x64:
+        description: Test Windows and Ubuntu with their own offline builds, independently of macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: ${{ !inputs.native_x64 }}
     runs-on: macos-15
     timeout-minutes: 25
     env:
@@ -55,6 +61,7 @@ jobs:
 
   windows:
     needs: build
+    if: ${{ !cancelled() && (inputs.native_x64 || needs.build.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -77,10 +84,16 @@ jobs:
         shell: bash
         run: |
           node -e "require('node:assert/strict').equal(process.arch, 'x64')"
-          npm run build
+          npm run pack:platform
           node scripts/platform.mjs --check
           node platforms/smoke.mts .
+      - name: Archive the native Windows build
+        if: inputs.native_x64
+        run: |
+          New-Item -ItemType Directory dist
+          Compress-Archive -Path 'bin/delivery-*/desktop-input' -DestinationPath 'dist/desktop-input-win32-x64-offline.zip'
       - uses: actions/download-artifact@v8
+        if: ${{ !inputs.native_x64 }}
         with:
           name: offline
           path: dist
@@ -103,9 +116,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows edit control probe failed' }
           $env:DSH_INPUT_INTERACTIVE = '1'
           go -C native/windows test -count=1 -v -run '^TestWindowsPanel$'
+      - uses: actions/upload-artifact@v7
+        if: inputs.native_x64
+        with:
+          name: offline-win32-x64
+          path: dist/*-win32-x64-offline.zip
+          if-no-files-found: error
 
   linux:
     needs: build
+    if: ${{ !cancelled() && (inputs.native_x64 || needs.build.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -123,10 +143,16 @@ jobs:
       - name: Build and check on Ubuntu x64
         run: |
           node -e "require('node:assert/strict').equal(process.arch, 'x64')"
-          npm run build
+          npm run pack:platform
           node scripts/platform.mjs --check
           node --test test/platform.test.mts
+      - name: Archive the native Linux build
+        if: inputs.native_x64
+        run: |
+          mkdir dist
+          tar -czf dist/desktop-input-linux-offline.tar.gz -C bin/delivery-* desktop-input
       - uses: actions/download-artifact@v8
+        if: ${{ !inputs.native_x64 }}
         with:
           name: offline
           path: dist
@@ -151,6 +177,12 @@ jobs:
             node platforms/smoke.mts desktop-input
             DSH_INPUT_TEST_BUNDLE="$PWD/desktop-input" node --test --test-name-pattern="desktop disable|Web profile loads" test/host.test.mts
           '
+      - uses: actions/upload-artifact@v7
+        if: inputs.native_x64
+        with:
+          name: offline-linux-x64
+          path: dist/*-linux-offline.tar.gz
+          if-no-files-found: error
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
