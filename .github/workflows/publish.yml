@@ -71,22 +71,36 @@ jobs:
         with:
           go-version: stable
           cache-dependency-path: native/windows/go.sum
+      - name: Build and check on Windows x64
+        shell: bash
+        run: |
+          node -e "require('node:assert/strict').equal(process.arch, 'x64')"
+          npm run build
+          node scripts/platform.mjs --check
+          node platforms/smoke.mts .
       - uses: actions/download-artifact@v8
         with:
           name: offline
           path: dist
-      - name: Start the packaged WebView2 panel and update hotkeys over the private pipe
+      - name: Locate the packaged Windows helper and panel
         shell: pwsh
         run: |
           Expand-Archive -Path 'dist/*-win32-x64-offline.zip' -DestinationPath smoke
-          $env:DSH_INPUT_EXE = (Resolve-Path 'smoke/desktop-input/node_modules/@miorin/dsh-desktop-input-win32-x64/bin/desktop-input.exe').Path
-          $env:DSH_INPUT_PANEL = (Resolve-Path 'smoke/desktop-input/bin/panel.js').Path
-          go -C native/windows test -count=1 -v ./...
+          $bundle = (Resolve-Path 'smoke/desktop-input').Path
+          "DSH_INPUT_EXE=$bundle\node_modules\@miorin\dsh-desktop-input-win32-x64\bin\desktop-input.exe" >> $env:GITHUB_ENV
+          "DSH_INPUT_PANEL=$bundle\bin\panel.js" >> $env:GITHUB_ENV
+          "DSH_INPUT_TEST_BUNDLE=$bundle" >> $env:GITHUB_ENV
+      - name: Start the packaged WebView2 panel and update hotkeys over the private pipe
+        run: go -C native/windows test -count=1 -v ./...
       - name: Load the Windows archive in isolated DSH profiles
+        run: node --test --test-name-pattern='desktop disable|Web profile loads' test/host.test.mts
+      - name: Verify insertion and focus with private Windows edit controls
         shell: pwsh
         run: |
-          $env:DSH_INPUT_TEST_BUNDLE = (Resolve-Path 'smoke/desktop-input').Path
-          node --test --test-name-pattern='desktop disable|Web profile loads' test/host.test.mts
+          & $env:DSH_INPUT_EXE --probe | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'Windows edit control probe failed' }
+          $env:DSH_INPUT_INTERACTIVE = '1'
+          go -C native/windows test -count=1 -v -run '^TestWindowsPanel$'
 
   linux:
     needs: build
@@ -104,6 +118,12 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build and check on Ubuntu x64
+        run: |
+          node -e "require('node:assert/strict').equal(process.arch, 'x64')"
+          npm run build
+          node scripts/platform.mjs --check
+          node --test test/platform.test.mts
       - uses: actions/download-artifact@v8
         with:
           name: offline
@@ -125,6 +145,7 @@ jobs:
           dbus-run-session -- xvfb-run -a bash -ec '
             openbox &
             /usr/bin/python3 -B native/linux/probe.py x11 --extra
+            node platforms/smoke.mts .
             node platforms/smoke.mts desktop-input
             DSH_INPUT_TEST_BUNDLE="$PWD/desktop-input" node --test --test-name-pattern="desktop disable|Web profile loads" test/host.test.mts
           '
