@@ -15,18 +15,21 @@
 
 ## 安装与授权
 
-Windows 和 Linux 从 **0.1.1** 开始支持。已发布的 0.1.0 只包含 Mac 版本。
+在 **DSH 桌面版 → 插件 → 添加插件** 中添加
+[@miorin/dsh-desktop-input](https://www.npmjs.com/package/@miorin/dsh-desktop-input)。
+保留可选依赖，安装器会选择本机组件。Windows 和 Linux 需要主包 **0.1.1** 或更高版本。
+在「桌面输入」详情页展开 **npm 包与平台**，可以查看主包、各平台组件的版本和 npm 链接。
+浮窗就绪后，对应组件会标注「正在使用」。
+
 使用本地离线包时，按系统选 `win32-x64`、`linux` 或 `darwin-arm64`，先完整解压。
-在 **DSH 桌面版 → 插件 → 添加插件** 中链接解压出的 `desktop-input` 目录，保留里面的 `node_modules`，链接后不要移动目录。
-通过[发布页](https://github.com/miorin-chan/dsh-desktop-input/releases)或 npm 安装时，请确认版本已发布。
-npm 安装只需添加 `@miorin/dsh-desktop-input`，保留可选依赖，由包管理器选择本机组件。
+在「添加插件」中链接解压出的 `desktop-input` 目录，保留里面的 `node_modules`，链接后不要移动目录。
 
 打开「桌面输入」详情页检查就绪状态、权限和快捷键。
 缺少组件时，详情页会显示包名和版本，请重新安装完整插件。
 浮窗只在本机桌面配置中运行。系统依赖齐备后，断网也能编辑和合并缩写。
 
 - **Windows** 需要可用的资源管理器系统托盘和 Microsoft Edge WebView2 Runtime 123 或更高版本。
-  本地构建的程序未签名。可直接写入标准 Unicode `EDIT` 输入框。
+  Windows 程序未签名。可直接写入标准 Unicode `EDIT` 输入框。
   浏览器、聊天应用、自绘编辑器及新版记事本等可能使用其他控件，需要手动复制。
 - **Linux** 需要图形会话、`/usr/bin/python3`（3.9 及以上）、PyGObject、GTK 3 和 WebKitGTK 4.1（引擎 2.46 及以上）。
   写回依赖桌面无障碍服务 AT-SPI 2 和应用公开的可编辑文本框，已验证 GTK 单行及多行控件。

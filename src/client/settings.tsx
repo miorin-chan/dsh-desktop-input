@@ -11,19 +11,20 @@ import {
   knobsFeedbackKey, knobsFeedbackTone, knobsScopeSelector, useKnobSave,
 } from '@miorin/dsh-plugin-knobs-ui'
 import { useEffect, useId, useRef, useState } from 'react'
+import { name as PACKAGE } from '../../package.json'
 import type { Preferences } from '../host'
 import {
   areDefaultShortcuts, DICTATION_SHORTCUT, MAX_SHORTCUTS, modifierLabels, normalizeShortcutPair,
   recordShortcutKeyDown, shortcutDefaults, shortcutKeycaps,
 } from '../shortcut'
 import type { NS } from './labels'
-import { NativeStatusRow, useNativeStatus } from './native-status'
+import { NativeStatusRow, PackageList, useNativeStatus } from './native-status'
 
 export const SETTINGS = 'plugins.bundle.config'
-export const PACKAGE = '@miorin/dsh-desktop-input'
+export { PACKAGE }
 
 const S = knobsScopeSelector(PACKAGE)
-const SHORTCUT_CSS = `
+const SETTINGS_CSS = `
 ${S} .dsh-di-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 ${S} .dsh-di-chip {
   box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; height: 28px;
@@ -47,6 +48,19 @@ ${S} .dsh-di-recording {
   border-color: var(--dsw-alias-state-business-primary);
 }
 [data-dsh-aggregate-member] ${S} .dsh-di-chip { height: 24px; font-size: 11.5px; }
+${S} .dsh-di-packages { min-width: 0; padding: 12px 0 4px; overflow-wrap: anywhere; }
+${S} .dsh-di-packages summary { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+${S} .dsh-di-packages summary::-webkit-details-marker { display: none; }
+${S} .dsh-di-packages summary > svg { flex: none; color: var(--dsw-alias-label-secondary); }
+${S} .dsh-di-packages[open] summary > svg { transform: rotate(180deg); }
+${S} .dsh-di-packages summary > span:last-of-type { margin-inline-start: auto; }
+${S} .dsh-di-packages ul { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; }
+${S} .dsh-di-packages li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+${S} .dsh-di-packages a { max-width: 100%; min-height: 28px; height: auto; white-space: normal; }
+${S} .dsh-di-packages a > span { min-width: 0; overflow-wrap: anywhere; }
+${S} .dsh-di-packages a > svg { flex: none; }
+${S} .dsh-di-packages summary:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+@container (max-width: 440px) { ${S} .dsh-di-packages li { flex-direction: column; align-items: flex-start; } }
 `
 
 type ShortcutChange =
@@ -287,7 +301,7 @@ function SettingsPage({
   }
 
   return (
-    <KnobsPanel scope={PACKAGE} heading={t('heading')} styles={SHORTCUT_CSS} feedback={feedbackOf(!!platform && baseDisabled)}>
+    <KnobsPanel scope={PACKAGE} heading={t('heading')} styles={SETTINGS_CSS} feedback={feedbackOf(!!platform && baseDisabled)}>
       <NativeStatusRow t={t} status={native} />
       {renderShortcutRow('shortcuts')}
       {renderShortcutRow('dictationShortcuts')}
@@ -295,6 +309,7 @@ function SettingsPage({
         write={writeAutoDictate} disabled={baseDisabled} feedbackOf={feedbackOf} />}
       {platform === 'darwin' && <SwitchRow title={t('compatInsert')} hint={t('compatInsertHint')} value={value?.compatInsert ?? true}
         write={writeCompatInsert} disabled={baseDisabled} feedbackOf={feedbackOf} />}
+      <PackageList t={t} status={native} />
     </KnobsPanel>
   )
 }

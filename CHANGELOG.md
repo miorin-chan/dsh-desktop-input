@@ -4,6 +4,7 @@
 
 Desktop input now includes a Windows x64 tray editor and a Linux x64/arm64 editor for X11 and Wayland.
 The main plugin selects the native component and reports missing system requirements in eight languages.
+Expand **npm packages and platforms** in the plugin settings to see package versions and the component in use.
 Windows uses WebView2 123+ and writes to standard Unicode EDIT controls.
 Linux requires GTK 3 and WebKitGTK 4.1 (2.46 or later) and writes through AT-SPI.
 Use the keyboard button on Wayland.

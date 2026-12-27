@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, beforeEach, test } from 'node:test'
+import manifest from '../package.json' with { type: 'json' }
 import type { NativeStatus } from '../src/status.ts'
 import {
   assertEightLocaleParity,
@@ -117,6 +118,46 @@ function statusRow(page: HTMLElement) {
   assert.ok(row)
   return row
 }
+
+test('the package disclosure links exact pins and marks only the confirmed desktop component', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const desktop = { ...windows, version: manifest.optionalDependencies[windows.package] }
+  // A web response with stale desktop metadata must not claim a local component.
+  let value: NativeStatus = { ...desktop, state: 'web' }
+  const send = t.mock.method(globalThis, 'fetch', async () => Response.json(value))
+  const { render, act, setLocale, writes } = activate(t)
+  assert.ok(!(await render('summary')).querySelector('details'))
+  const page = await render('page', 'zh')
+  const list = page.querySelector('details')
+  const summary = list?.querySelector('summary')
+  assert.ok(list && summary)
+  assert.equal(list.open, false)
+  assert.match(summary.textContent!, /npm 包与平台/)
+  await act(async () => summary.click())
+  assert.ok(list.open)
+  assert.match(list.textContent!, /只需在 DSH 中安装主包/)
+  assert.doesNotMatch(list.textContent!, /本机需要|正在使用/)
+  const pins = { [PACKAGE]: manifest.version, ...manifest.optionalDependencies }
+  const links = [...list.querySelectorAll('a')]
+  assert.deepEqual(links.map(a => a.textContent), Object.entries(pins).map(([pkg, pin]) => `${pkg}@${pin}`))
+  assert.deepEqual(links.map(a => a.href), Object.entries(pins).map(([pkg, pin]) => `https://www.npmjs.com/package/${pkg}/v/${pin}`))
+  assert.ok(links.every(a => a.target === '_blank' && a.relList.contains('noreferrer')))
+  assert.match(list.textContent!, /macOS · arm64.*Windows · x64.*Linux · x64 \/ arm64/)
+  assert.equal(send.mock.callCount(), 1)
+  const refresh = (next: NativeStatus) => act(async () => { value = next; t.mock.timers.tick(3000) })
+  await refresh({ ...desktop, state: 'failed', reason: 'missing' })
+  assert.match(list.textContent!, /Windows · x64 · 本机需要/)
+  assert.doesNotMatch(list.textContent!, /正在使用/)
+  await refresh({ ...ready, ...desktop })
+  assert.equal(list.textContent!.match(/正在使用/g)?.length, 1)
+  assert.match(list.textContent!, /Windows · x64 · 正在使用/)
+  await setLocale('en')
+  assert.ok(list.open)
+  assert.match(list.textContent!, /Windows · x64 · In use/)
+  await refresh({ ...ready, ...windows, version: '0.0.0' })
+  assert.doesNotMatch(list.textContent!, /In use|Required on this desktop/)
+  assert.deepEqual(writes, [])
+})
 
 test('the settings page alone uses the DSH carrier and distinguishes web, unsupported and starting', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

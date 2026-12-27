@@ -16,12 +16,16 @@ The plugin never installs an input source or sends a message for you.
 
 ## Install and grant access
 
-Windows and Linux require **0.1.1** or later. The 0.1.0 release supports Mac only.
+In **DSH Desktop → Plugins → Add plugin**,
+add [@miorin/dsh-desktop-input](https://www.npmjs.com/package/@miorin/dsh-desktop-input).
+Leave optional dependencies enabled so the installer selects the matching component.
+Windows and Linux require version **0.1.1** or later of the main package.
+Open **Desktop input → npm packages and platforms** to see versions and npm links for all four packages.
+When the editor is ready, the matching component is marked **In use**.
+
 For a local installation, extract the entire `win32-x64`, `linux` or `darwin-arm64` offline archive.
-In **DSH Desktop → Plugins → Add plugin**, link the extracted `desktop-input` directory, including `node_modules`.
-Keep the directory in place. Check the available version before installing
-from [Releases](https://github.com/miorin-chan/dsh-desktop-input/releases) or npm.
-For npm, add only `@miorin/dsh-desktop-input` and leave optional dependencies enabled to get the matching component.
+In **Add plugin**, link the extracted `desktop-input` directory, including `node_modules`.
+Keep the directory in place.
 
 Open **Desktop input** in Plugins to check readiness, permissions and shortcuts.
 If the component is missing, the details show which package and version you need.
@@ -29,7 +33,7 @@ Reinstall the complete plugin. The editor runs only in a local desktop profile.
 With the system requirements in place you can type and merge acronyms offline.
 
 - **Windows** requires the Explorer notification area and Microsoft Edge WebView2 Runtime 123 or later.
-  The local build is unsigned. Direct insertion works in standard Unicode `EDIT` controls.
+  The Windows executable is unsigned. Direct insertion works in standard Unicode `EDIT` controls.
   Browsers, chat apps, custom editors and recent versions of Notepad may require manual copying.
 - **Linux** requires a graphical session, `/usr/bin/python3` (3.9 or later), PyGObject,
   GTK 3 and WebKitGTK 4.1 (engine 2.46 or later).

@@ -1,8 +1,10 @@
-import { StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronDownOutlineRegular, IconRightUpOutlineRegular, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { fetchBridge } from '@miorin/dsh-http-bridge/client'
-import { KnobRow } from '@miorin/dsh-plugin-knobs-ui'
+import { KnobItem, KnobRow, KNOBS_LINK_BUTTON_CLASS, KNOBS_PREVIEW_CLASS } from '@miorin/dsh-plugin-knobs-ui'
 import { useEffect, useState, type ReactNode } from 'react'
+import { name, version } from '../../package.json'
+import { targets } from '../../platforms/targets.mts'
 import { isNativeStatus, STATUS_PATH, type NativeStatus } from '../status'
 import type { NS } from './labels'
 
@@ -65,6 +67,38 @@ export function useNativeStatus(): Status {
 }
 
 const platformNames = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' } as const
+
+export function PackageList({ t, status }: PropsLocale<typeof NS> & { status: Status }) {
+  const row = (label: string, pkg: string, pin: string, note?: string) => (
+    <li key={pkg}>
+      <span className={KNOBS_PREVIEW_CLASS}>{label}{note && ` · ${note}`}</span>
+      <a className={KNOBS_LINK_BUTTON_CLASS} href={`https://www.npmjs.com/package/${pkg}/v/${pin}`} target="_blank" rel="noopener noreferrer">
+        <span>{pkg}@{pin}</span><IconRightUpOutlineRegular size={12} aria-hidden="true" />
+      </a>
+    </li>
+  )
+  return (
+    <KnobItem>
+      <details className="dsh-di-packages">
+        <summary>
+          <span className="knobs-title">{t('packages')}</span>
+          <span className={KNOBS_PREVIEW_CLASS}>{version}</span>
+          <IconChevronDownOutlineRegular size={14} aria-hidden="true" />
+        </summary>
+        <p className="knobs-desc">{t('packagesHint')}</p>
+        <ul>
+          {row(t('mainPackage'), name, version)}
+          {targets.map(target => {
+            const matches = (status.state === 'ready' || status.state === 'starting' || status.state === 'failed')
+              && status.platform === target.os && status.package === target.package && status.version === target.version
+            const label = `${platformNames[target.os]} · ${target.cpus.join(' / ')}`
+            return row(label, target.package, target.version, matches ? t(status.state === 'ready' ? 'inUse' : 'requiredHere') : undefined)
+          })}
+        </ul>
+      </details>
+    </KnobItem>
+  )
+}
 
 function repair({ reason, platform }: Extract<NativeStatus, { state: 'failed' }>) {
   switch (reason) {
