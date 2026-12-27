@@ -8,7 +8,8 @@ import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   KnobRow, KnobsPanel, KNOBS_PREVIEW_CLASS, KNOBS_RESET_BUTTON_CLASS,
-  knobsFeedbackKey, knobsFeedbackTone, knobsScopeSelector, useKnobSave,
+  knobsFeedbackKey, knobsFeedbackTone, knobsScopeSelector, useKnobField, useKnobSave,
+  type KnobsSourceStatus,
 } from '@miorin/dsh-plugin-knobs-ui'
 import { useEffect, useId, useRef, useState } from 'react'
 import { name as PACKAGE } from '../../package.json'
@@ -81,28 +82,26 @@ type ShortcutTarget = 'shortcuts' | 'dictationShortcuts'
 
 type Feedback = (active: boolean, saving?: boolean, failed?: boolean) => { text: string; tone: ReturnType<typeof knobsFeedbackTone> } | undefined
 
-function SwitchRow({ title, hint, value, write, disabled, feedbackOf }: {
+function SwitchRow({ title, hint, value, write, status, writable, t }: {
   readonly title: string
   readonly hint: string
   readonly value: boolean
   readonly write: (value: boolean) => Promise<boolean>
-  readonly disabled: boolean
-  readonly feedbackOf: Feedback
+  readonly status: KnobsSourceStatus
+  readonly writable: boolean
+  readonly t: SettingsProps['t']
 }) {
-  const save = useKnobSave(write)
+  const field = useKnobField({ value, status, writable, save: write })
   const description = useId()
-  const saving = save.pending !== undefined
-  const checked = save.pending ?? value
-  const blocked = disabled || saving
-  const toggle = () => { if (!blocked) void save.commit(!checked) }
+  const toggle = () => { void field.commit(!field.value) }
   return (
     <KnobRow
       title={title}
-      onTitleClick={blocked ? undefined : toggle}
+      onTitleClick={field.disabled ? undefined : toggle}
       description={hint}
       descriptionId={description}
-      feedback={feedbackOf(!disabled, saving, save.failed)}
-      control={<Switch label={title} checked={checked} onChange={toggle} disabled={blocked} describedBy={description} />}
+      feedback={field.canEdit ? field.rowFeedback(t) : undefined}
+      control={<Switch label={title} checked={field.value} onChange={toggle} disabled={field.disabled} describedBy={description} />}
     />
   )
 }
@@ -306,9 +305,9 @@ function SettingsPage({
       {renderShortcutRow('shortcuts')}
       {renderShortcutRow('dictationShortcuts')}
       {platform && <SwitchRow title={t('autoDictate')} hint={t('autoDictateHint')} value={value?.autoDictate ?? false}
-        write={writeAutoDictate} disabled={baseDisabled} feedbackOf={feedbackOf} />}
+        write={writeAutoDictate} status={status} writable={writable} t={t} />}
       {platform === 'darwin' && <SwitchRow title={t('compatInsert')} hint={t('compatInsertHint')} value={value?.compatInsert ?? true}
-        write={writeCompatInsert} disabled={baseDisabled} feedbackOf={feedbackOf} />}
+        write={writeCompatInsert} status={status} writable={writable} t={t} />}
       <PackageList t={t} status={native} />
     </KnobsPanel>
   )

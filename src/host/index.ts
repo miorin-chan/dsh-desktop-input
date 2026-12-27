@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 // Bundled from @deepseek-ai/schemastery 3.21.0, src/index.ts (array, boolean, object, string).
 import z from '@deepseek-ai/schemastery'
 import { jsonResponse, registerFetchRoute } from '@miorin/dsh-http-bridge/host'
+import { disableAutoSettingsForm } from '@miorin/dsh-plugin-knobs-ui/host'
 import { targetFor } from '../../platforms/targets.mts'
 import { STATUS_PATH, type NativeStatus } from '../status.js'
 import {
@@ -52,9 +53,7 @@ export function apply(ctx: Context, config: HostConfig = Config({})): void {
       handle: () => jsonResponse(status),
     })
   })
-  ctx.inject(['settings'], scope => {
-    scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber))
-  })
+  disableAutoSettingsForm(ctx)
   // The profile comes from the launcher. Shell environment variables can be inherited from another DSH.
   if (ctx.get('profileContext')?.name !== 'desktop') return
   const { platform, arch } = process
