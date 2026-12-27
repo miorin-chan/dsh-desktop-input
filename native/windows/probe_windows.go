@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 	"unsafe"
@@ -32,8 +33,7 @@ type windowsFixture struct {
 }
 
 func (f windowsFixture) owns(hwnd uintptr) bool {
-	var pid uint32
-	thread, _, _ := windowOwner.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	pid, thread := editOwner(hwnd)
 	return thread != 0 && pid == f.pid
 }
 
@@ -52,21 +52,11 @@ func (f windowsFixture) send(field, msg, w, l uintptr) (uintptr, error) {
 }
 
 func (f windowsFixture) activeField() (uintptr, error) {
-	// GUITHREADINFO for the foreground thread, not the console thread.
-	var info struct {
-		size, flags                                        uint32
-		active, focus, capture, menuOwner, moveSize, caret uintptr
-		rect                                               [4]int32
-	}
-	info.size = uint32(unsafe.Sizeof(info))
-	ok, _, err := threadInfo.Call(0, uintptr(unsafe.Pointer(&info)))
-	if ok == 0 {
-		return 0, fmt.Errorf("GetGUIThreadInfo: %w", err)
-	}
-	if info.active != f.window || !f.owns(info.active) || (info.focus != f.first && info.focus != f.second) {
+	window, field := editFocus()
+	if window != f.window || !f.owns(window) || (field != f.first && field != f.second) {
 		return 0, errChanged
 	}
-	return info.focus, nil
+	return field, nil
 }
 
 func (f windowsFixture) selected(field uintptr) (selection, error) {
@@ -79,35 +69,6 @@ func (f windowsFixture) selected(field uintptr) (selection, error) {
 		return selection{}, errors.New("selection out of range")
 	}
 	return selection{int(uint16(packed)), int(uint16(packed >> 16))}, nil
-}
-
-func (f windowsFixture) focused() (target, error) {
-	field, err := f.activeField()
-	if err != nil {
-		return target{}, err
-	}
-	s, err := f.selected(field)
-	if err != nil {
-		return target{}, err
-	}
-	return target{f.window, field, s}, nil
-}
-
-func (f windowsFixture) replaceSample(field uintptr) error {
-	text, err := syscall.UTF16PtrFromString(sample)
-	if err != nil {
-		return err
-	}
-	current, err := f.activeField()
-	if err != nil {
-		return err
-	}
-	if current != field {
-		return errChanged
-	}
-	// Only the original EDIT receives the string. No keyboard or clipboard path.
-	_, err = f.send(field, emReplaceSel, 1, uintptr(unsafe.Pointer(text)))
-	return err
 }
 
 func (f windowsFixture) reset(s selection) error {
@@ -206,10 +167,18 @@ func run() error {
 
 func main() {
 	var err error
-	if len(os.Args) == 2 && os.Args[1] == "--fixture" {
+	switch {
+	case len(os.Args) == 2 && os.Args[1] == "--fixture":
 		err = serve()
-	} else {
+	case len(os.Args) == 2 && os.Args[1] == "--probe":
 		err = run()
+	case len(os.Args) == 2 && filepath.IsAbs(os.Args[1]):
+		if !desktop(os.Args[1]) {
+			os.Exit(1)
+		}
+		return
+	default:
+		os.Exit(2)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "FAIL", err)

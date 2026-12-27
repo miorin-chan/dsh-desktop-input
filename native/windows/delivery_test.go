@@ -11,34 +11,39 @@ import (
 
 type memory struct {
 	observation
-	focus    target
+	focus    editSnapshot
 	writeErr error
 }
 
 func (m *memory) reset(s selection) error {
 	m.observation = observation{first: seed, second: seed, caret: s}
-	m.focus = target{1, 2, s}
+	m.focus = editSnapshot{
+		editIdentity: editIdentity{window: 1, field: 2, pid: 3, thread: 4, created: 5, name: "test"},
+		selection:    s, length: len(utf16.Encode([]rune(seed))), limit: 32767,
+	}
 	return nil
 }
-func (m *memory) focused() (target, error) { return m.focus, nil }
-func (m *memory) focusOther() error        { m.focus.field = 3; return nil }
+func (m *memory) snapshot() (editSnapshot, string) { return m.focus, "" }
+func (m *memory) focusOther() error                { m.focus.field = 3; return nil }
 func (m *memory) moveCaret() error {
 	m.caret = selection{1, 1}
 	m.focus.selection = m.caret
 	return nil
 }
 func (m *memory) observe() (observation, error) { return m.observation, nil }
-func (m *memory) replaceSample(field uintptr) error {
+func (m *memory) replace(s editSnapshot, text []uint16) error {
 	m.writes++
-	if field != 2 {
+	if s.field != 2 {
 		return errors.New("wrong target")
 	}
-	old, text := utf16.Encode([]rune(m.first)), utf16.Encode([]rune(sample))
+	old := utf16.Encode([]rune(m.first))
 	updated := append(old[:m.caret.start:m.caret.start], text...)
 	m.first = string(utf16.Decode(append(updated, old[m.caret.end:]...)))
 	end := m.caret.start + len(text)
 	m.caret = selection{end, end}
 	m.focus.selection = m.caret
+	m.focus.length = len(utf16.Encode([]rune(m.first)))
+	m.focus.modified = true
 	return m.writeErr
 }
 
@@ -50,11 +55,11 @@ func TestScenarios(t *testing.T) {
 
 type sendingEditor struct{ memory }
 
-func (e *sendingEditor) replaceSample(field uintptr) error {
+func (e *sendingEditor) replace(s editSnapshot, text []uint16) error {
 	if forbiddenMessage(0x0100, 13) {
 		e.sendKeys++
 	}
-	return e.memory.replaceSample(field)
+	return e.memory.replace(s, text)
 }
 
 func TestDetectAccidentalSend(t *testing.T) {

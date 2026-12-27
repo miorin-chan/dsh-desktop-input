@@ -15,6 +15,7 @@ const (
 	wmFocus
 	wmCounts
 	wmFinish
+	wmAllowForeground
 )
 
 func create(class, title string, style, parent, y uintptr) (uintptr, error) {
@@ -52,6 +53,11 @@ func watch(field uintptr) error {
 		case wmFinish:
 			user32.NewProc("PostQuitMessage").Call(0)
 			return 0
+		case wmAllowForeground:
+			// The optional desktop test invokes the helper's tray callback
+			// without generating any system keyboard or mouse input.
+			ok, _, _ := user32.NewProc("AllowSetForegroundWindow").Call(w)
+			return ok
 		case emReplaceSel:
 			writes++
 		}
@@ -90,6 +96,22 @@ func serve() error {
 			return err
 		}
 		fields[i] = field
+	}
+	// Like a real editor, restore the active field when our window comes
+	// back to the foreground. The helper must never set another app's focus.
+	var prior uintptr
+	forward := user32.NewProc("CallWindowProcW")
+	proc := syscall.NewCallback(func(hwnd, msg, w, l uintptr) uintptr {
+		if msg == 7 { // WM_SETFOCUS
+			user32.NewProc("SetFocus").Call(fields[0])
+			return 0
+		}
+		r, _, _ := forward.Call(prior, hwnd, msg, w, l)
+		return r
+	})
+	prior, _, _ = user32.NewProc("SetWindowLongPtrW").Call(window, ^uintptr(3), proc)
+	if prior == 0 {
+		return fmt.Errorf("could not attach the test window focus handler")
 	}
 	user32.NewProc("ShowWindow").Call(window, 5)
 	user32.NewProc("SetForegroundWindow").Call(window)
