@@ -109,7 +109,8 @@ try {
     const executable = join(dependency, target.executable)
     if (target.os === 'darwin') {
       execFileSync('codesign', ['--verify', executable])
-      execFileSync('lipo', ['-verify_arch', 'arm64', executable])
+      const archs = execFileSync('lipo', ['-archs', executable], { encoding: 'utf8' }).trim().split(/\s+/)
+      assert.deepEqual(archs, target.cpus, 'Unexpected architectures in the packaged Mac helper')
     }
   }
   const archive = await deliver(consumer)
