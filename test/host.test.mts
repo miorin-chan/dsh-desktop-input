@@ -89,7 +89,7 @@ test('Web profile loads without owning a desktop process', async t => {
 
 test('WebKit dictation, waveform, refinement and single-use Mac destination', { skip: !mac }, () => {
   const output = execFileSync(join(root, 'node_modules', target.package, target.executable), [join(root, 'bin/panel.js'), '--self-test'],
-    { encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' })
+    { encoding: 'utf8', timeout: process.env.CI ? 120_000 : 60_000, killSignal: 'SIGKILL' })
   assert.equal(output.trim(), 'PASS')
 })
 

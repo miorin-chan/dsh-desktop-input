@@ -91,7 +91,7 @@ import WebKit
             if try await js("Boolean(\(condition))") as? Bool == true { return }
             try await Task.sleep(for: .milliseconds(20))
         }
-        let diagnostics = try await js("JSON.stringify([area.value,document.body.innerText,window.lastError,Array.from(document.querySelectorAll('button'), b=>b.dataset.voiceAction)])")
+        let diagnostics = try await js("JSON.stringify([innerHeight,area.clientWidth,area.clientHeight,area.scrollHeight,window.lastError,Array.from(document.querySelectorAll('button'), b=>b.dataset.voiceAction)])")
         fail("Editor condition failed: \(condition) in \(diagnostics as? String ?? "unknown")")
     }
     private func expectTitle(_ expected: String) async throws {
@@ -405,7 +405,14 @@ import WebKit
             guard input.panel.frame.height >= 400 else { fail("Long draft layout") }
             try await act("set('短句')")
             try await expect("innerHeight === 50 && area.scrollHeight === area.clientHeight")
-            try await act("set('测'.repeat(Math.floor(area.clientWidth/14) - 1))")
+            // Measure the last character that fits before the selection controls narrow the editor.
+            try await act("""
+            const height = area.clientHeight
+            area.value = '测'
+            while (area.scrollHeight <= height && area.value.length < 200) area.value += '测'
+            if (area.scrollHeight <= height) throw Error('Could not measure the first line break')
+            set(area.value.slice(0, -1))
+            """)
             try await expect("innerHeight === 50")
             try await act("area.select()")
             try await expect("q('[data-voice-action=selection]') && innerHeight >= 102 && area.scrollHeight === area.clientHeight")
