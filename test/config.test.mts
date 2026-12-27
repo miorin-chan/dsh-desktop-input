@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import z from '@deepseek-ai/schemastery'
 import { Config } from '../index.js'
-import { DEFAULT_DICTATION_SHORTCUTS, DEFAULT_SHORTCUTS, MAX_SHORTCUTS } from '../src/shortcut.ts'
+import { MAX_SHORTCUTS, shortcutDefaults } from '../src/shortcut.ts'
+
+const { shortcuts: DEFAULT_SHORTCUTS, dictationShortcuts: DEFAULT_DICTATION_SHORTCUTS } = shortcutDefaults(process.platform)
 
 test('switches, shortcuts, and dictationShortcuts use expected defaults and accept valid updates', () => {
   for (const input of [undefined, {}, { autoDictate: true }, { compatInsert: false }]) {

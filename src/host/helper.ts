@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import type { Logger } from '@deepseek-ai/cordis'
 import type { Target } from '../../platforms/targets.mjs'
-import { isCapabilities, type Capabilities, type HelperFailure } from '../status.ts'
+import { isCapabilities, isRequirement, type Capabilities, type HelperFailure } from '../status.ts'
 import type { Services } from './services.js'
 
 // A 4 MiB WAV expands to 5.34 MiB in base64. Bound both streams, including incomplete lines.
@@ -22,10 +22,12 @@ interface HelperOptions {
   onFailure?: (reason: HelperFailure) => void
 }
 
-/** Keep the Host responsive while AppKit starts. The stdin pipe is also the parent's lifetime signal. */
+/** The stdin pipe is also the parent's lifetime signal. Never resolve a runtime through the user's PATH. */
 export function startHelper(executable: string, args: string[], log: Pick<Logger, 'info' | 'warn'>,
   { target, startupMs = 15_000, shutdownMs = 1_500, services, onReady, onCapabilities, onFailure }: HelperOptions) {
-  const launch = () => spawn(executable, args, { stdio: ['pipe', 'pipe', 'ignore'] })
+  const python = target.backend === 'webkitgtk'
+  const launch = () => spawn(python ? '/usr/bin/python3' : executable, python ? ['-I', executable, ...args] : args,
+    { stdio: ['pipe', 'pipe', 'ignore'] })
   let child: ReturnType<typeof launch>
   try {
     child = launch()
@@ -108,8 +110,11 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
     try { request = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line)) }
     catch { return fail(state === 'starting' ? 'invalid handshake' : 'invalid request') }
     if (state === 'starting') {
+      if (request?.type === 'unavailable' && Object.keys(request).length === 2 && isRequirement(request.reason, target.os)) {
+        return fail('missing system requirement', request.reason)
+      }
       if (request?.type !== 'ready' || request.protocol !== target.protocol || request.backend !== target.backend
-        || Object.keys(request).length !== 4 || !isCapabilities(request.capabilities)) return fail('invalid handshake')
+        || Object.keys(request).length !== 4 || !isCapabilities(request.capabilities, target.os)) return fail('invalid handshake')
       clearTimeout(deadline)
       state = 'ready'
       onCapabilities?.(request.capabilities)
@@ -120,7 +125,7 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
       return
     }
     if (request?.type === 'capabilities') {
-      if (Object.keys(request).length !== 2 || !isCapabilities(request.capabilities)) return fail('invalid capabilities')
+      if (Object.keys(request).length !== 2 || !isCapabilities(request.capabilities, target.os)) return fail('invalid capabilities')
       onCapabilities?.(request.capabilities)
       return
     }
@@ -150,7 +155,10 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
     catch { finish() }
   }
 
-  child.on('error', error => fail((error as NodeJS.ErrnoException).code ?? 'spawn error', 'launch'))
+  child.on('error', error => {
+    const code = (error as NodeJS.ErrnoException).code
+    fail(code ?? 'spawn error', python && (code === 'ENOENT' || code === 'EACCES') ? 'python' : 'launch')
+  })
   child.stdin.on('error', () => fail('input pipe', 'stopped'))
   child.stdout.on('error', () => fail('output pipe', 'stopped'))
   child.stdout.on('data', (chunk: Buffer) => {

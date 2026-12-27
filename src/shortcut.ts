@@ -3,6 +3,16 @@ export const DEFAULT_SHORTCUTS = ['Control+Option+Space'] as const
 export const DEFAULT_DICTATION_SHORTCUTS = [DICTATION_SHORTCUT] as const
 export const MAX_SHORTCUTS = 16
 
+type ShortcutPair = { shortcuts: string[]; dictationShortcuts: string[] }
+
+/** The stored chord format is shared. Option means Alt and Command means the system key. */
+export function shortcutDefaults(platform: string): ShortcutPair {
+  return {
+    shortcuts: [...DEFAULT_SHORTCUTS],
+    dictationShortcuts: platform === 'darwin' ? [...DEFAULT_DICTATION_SHORTCUTS] : ['Control+Option+D'],
+  }
+}
+
 export type ShortcutModifier = 'Control' | 'Option' | 'Shift' | 'Command'
 export type ParsedShortcut =
   | { readonly kind: 'dictation' }
@@ -14,8 +24,10 @@ export type ParsedShortcut =
  */
 export const SHORTCUT_PATTERN = /^(?:Dictation|(?:Control\+)?(?:Option\+)?(?:Shift\+)?(?:Command\+)?F(?:[1-9]|1[0-9]|20)|(?:Control\+(?:Option\+)?(?:Shift\+)?(?:Command\+)?|Option\+(?:Shift\+)?(?:Command\+)?|(?:Shift\+)?Command\+)(?:[A-Z0-9]|Space|Return|Tab|Backspace|Delete|Up|Down|Left|Right|Home|End|PageUp|PageDown|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash))$/
 
-const MODIFIER_SYMBOLS: Readonly<Record<ShortcutModifier, string>> = {
-  Control: '⌃', Option: '⌥', Shift: '⇧', Command: '⌘',
+export function modifierLabels(platform: string): Record<ShortcutModifier, string> {
+  return platform === 'darwin'
+    ? { Control: '⌃', Option: '⌥', Shift: '⇧', Command: '⌘' }
+    : { Control: 'Ctrl', Option: 'Alt', Shift: 'Shift', Command: platform === 'win32' ? 'Win' : 'Super' }
 }
 
 const KEY_LABELS: Readonly<Record<string, string>> = {
@@ -23,6 +35,11 @@ const KEY_LABELS: Readonly<Record<string, string>> = {
   Up: '↑', Down: '↓', Left: '←', Right: '→', Home: '↖', End: '↘', PageUp: '⇞', PageDown: '⇟',
   Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
   Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Slash: '/',
+}
+
+const PC_KEY_LABELS: Readonly<Record<string, string>> = {
+  ...KEY_LABELS, Return: 'Enter', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Del',
+  Home: 'Home', End: 'End', PageUp: 'PgUp', PageDown: 'PgDn',
 }
 
 const DOM_ALIASES: Readonly<Record<string, string>> = {
@@ -55,10 +72,13 @@ export function normalizeShortcuts(
 export function normalizeShortcutPair(
   shortcuts?: readonly string[],
   dictationShortcuts?: readonly string[],
-): { shortcuts: string[]; dictationShortcuts: string[] } {
-  const toggle = normalizeShortcuts(shortcuts, DEFAULT_SHORTCUTS)
+  platform = 'darwin',
+): ShortcutPair {
+  const defaults = shortcutDefaults(platform)
+  const supported = (list?: readonly string[]) => platform === 'darwin' ? list : list?.filter(item => item !== DICTATION_SHORTCUT)
+  const toggle = normalizeShortcuts(supported(shortcuts), defaults.shortcuts)
   const used = new Set(toggle)
-  const dictation = normalizeShortcuts(dictationShortcuts, DEFAULT_DICTATION_SHORTCUTS).filter(item => !used.has(item))
+  const dictation = normalizeShortcuts(supported(dictationShortcuts), defaults.dictationShortcuts).filter(item => !used.has(item))
   return { shortcuts: toggle, dictationShortcuts: dictation }
 }
 
@@ -70,11 +90,14 @@ export function areDefaultShortcuts(
   return norm.length === expected.length && norm.every((item, i) => item === expected[i])
 }
 
-export function shortcutKeycaps(spec: string): readonly string[] | 'dictation' {
+export function shortcutKeycaps(spec: string, platform = 'darwin'): readonly string[] | 'dictation' {
   if (spec === DICTATION_SHORTCUT) return 'dictation'
   const parsed = parseShortcut(spec)
   if (!parsed || parsed.kind === 'dictation') return [spec]
-  return [...parsed.modifiers.map(mod => MODIFIER_SYMBOLS[mod]), KEY_LABELS[parsed.key] ?? parsed.key]
+  const labels = modifierLabels(platform)
+  const modifiers = parsed.modifiers.map(mod => labels[mod])
+  if (platform === 'darwin') return [...modifiers, KEY_LABELS[parsed.key] ?? parsed.key]
+  return [...modifiers.flatMap(label => [label, '+']), PC_KEY_LABELS[parsed.key] ?? parsed.key]
 }
 
 export type ShortcutRecordEvent = Pick<KeyboardEvent,
@@ -94,12 +117,13 @@ function domCodeToKey(code: string): string | null {
   return Object.hasOwn(KEY_LABELS, candidate) ? candidate : null
 }
 
-export function recordShortcutKeyDown(event: ShortcutRecordEvent): ShortcutRecordResult {
+export function recordShortcutKeyDown(event: ShortcutRecordEvent, platform = 'darwin'): ShortcutRecordResult {
   if (event.isComposing || event.keyCode === 229) return { kind: 'ignore' }
   const noModifiers = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
   if ((event.code === 'Escape' || event.key === 'Escape') && noModifiers) return { kind: 'cancel' }
   if (MODIFIER_CODES.has(event.code)) return { kind: 'ignore' }
-  const key = domCodeToKey(event.code)
+  // Carbon uses physical codes. Win32 and X11 bind letters by value, which differs on layouts such as AZERTY.
+  const key = platform !== 'darwin' && /^[a-zA-Z]$/.test(event.key) ? event.key.toUpperCase() : domCodeToKey(event.code)
   if (!key) return { kind: 'ignore' }
   if (!FUNCTION_KEY.test(key) && !event.ctrlKey && !event.altKey && !event.metaKey) return { kind: 'needModifier' }
   const modifiers: ShortcutModifier[] = []

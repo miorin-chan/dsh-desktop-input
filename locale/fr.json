@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Saisie sur le bureau",
-    "description": "Appuyez sur ⌃⌥Espace pour rédiger dans l’éditeur flottant et insérer le texte dans les apps Mac compatibles avec l’autorisation d’accessibilité. L’envoi d’audio au service de dictée en ligne ou de texte à un modèle via le plugin de révision peut entraîner des frais."
+    "description": "Ouvrez l’éditeur flottant depuis son icône et insérez du texte dans les applications compatibles (WebView2 requis sous Windows, WebKitGTK sous Linux). L’envoi d’audio au service de dictée en ligne ou de texte à un modèle via le plugin de révision peut entraîner des frais."
   }
 }

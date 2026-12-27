@@ -1,4 +1,4 @@
-// Run interactively from this checkout. Both packages trust the same repository and workflow.
+// Run interactively from this checkout. All packages trust the same repository and workflow.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -19,7 +19,7 @@ function npm(args: string[], cwd?: string) {
 }
 
 for (const name of packages) {
-  if (!/^@miorin\/dsh-desktop-input(?:-darwin-arm64)?$/.test(name)) throw Error(`Unexpected package ${name}`)
+  if (!/^@miorin\/dsh-desktop-input(?:-darwin-arm64|-win32-x64|-linux)?$/.test(name)) throw Error(`Unexpected package ${name}`)
   const response = await fetch(registry + name.replace('/', '%2f'))
   await response.body?.cancel()
   if (response.ok) continue

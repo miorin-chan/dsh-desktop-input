@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "桌面输入",
-    "description": "按 ⌃⌥Space 打开浮窗，将定稿写回 Mac 应用需辅助功能权限。云端听写会发送录音，听写润色插件可将文字发给模型，服务可能收费。",
+    "description": "点图标打开浮窗，定稿后上屏（Windows 需 WebView2，Linux 需 WebKitGTK）。云端听写发送录音，润色插件可将文字发给模型，可能收费。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

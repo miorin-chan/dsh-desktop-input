@@ -1,14 +1,16 @@
 {
   "name": "@miorin/dsh-desktop-input",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
-  "description": "Type, dictate and review text in a floating editor, then insert it into a supported Mac app.",
+  "description": "Type, dictate and review text in a floating editor, then insert it into a supported desktop app.",
   "type": "module",
   "keywords": [
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
     "macos",
+    "windows",
+    "linux",
     "desktop",
     "input"
   ],
@@ -41,7 +43,9 @@
   "dsh": {
     "bundle": {
       "platforms": [
-        "darwin"
+        "darwin",
+        "win32",
+        "linux"
       ],
       "patch": "./cordis.patch.yml"
     },
@@ -60,26 +64,29 @@
     "build:tools": "tsc -p tsconfig.tools.json",
     "prepare": "npm run build 1>&2",
     "pack:platform": "npm run build && node scripts/platform.mjs --pack",
+    "pack:all": "npm run build:tools && node scripts/build.mjs && node scripts/platform.mjs --all && node scripts/platform.mjs --all --pack",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run build && npm run test:unit --",
     "test:unit": "node --test",
     "check": "npm run build:tools && npm run typecheck && node scripts/build.mjs --check && node scripts/platform.mjs --check && node scripts/sync-types.mjs --check && npm run test:unit"
   },
   "optionalDependencies": {
-    "@miorin/dsh-desktop-input-darwin-arm64": "0.1.0"
+    "@miorin/dsh-desktop-input-darwin-arm64": "0.1.0",
+    "@miorin/dsh-desktop-input-win32-x64": "0.1.0",
+    "@miorin/dsh-desktop-input-linux": "0.1.0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.2-alpha.3",
-    "@deepseek-ai/dsh-app-boot": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-client-connection": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-client-locale": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-client-ui-settings": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-settings": "0.4.0-alpha.1",
-    "@deepseek-ai/schemastery": "3.20.2-alpha.3",
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-app-boot": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-connection": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-locale": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-settings": "0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "3.21.0",
     "@miorin/cs-ai-acronyms": "0.1.0",
     "@miorin/dsh-http-bridge": "0.1.0",
     "@miorin/dsh-plugin-knobs-ui": "0.1.3",

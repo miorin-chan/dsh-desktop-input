@@ -127,6 +127,7 @@ async function compileModule(entry: string, options: BuildOptions, banner: strin
 /** Bundle `entry` into `file`, and into its source map when `options` ask for one. */
 async function bundle(entry: string, file: string, options: BuildOptions) {
   const { outputFiles = [] } = await build({
+    absWorkingDir: ROOT,
     entryPoints: [entry],
     outfile: resolve(ROOT, file),
     bundle: true,
@@ -136,7 +137,7 @@ async function bundle(entry: string, file: string, options: BuildOptions) {
     logLevel: 'warning',
     ...options,
   })
-  const artifacts = outputFiles.map(({ path, text }) => ({ file: relative(ROOT, path), content: text }))
+  const artifacts = outputFiles.map(({ path, text }) => ({ file: relative(ROOT, path).replaceAll('\\', '/'), content: text }))
   // An imported stylesheet becomes a file of its own, which no page would load.
   const stray = artifacts.find((artifact) => !artifact.file.startsWith(file))
   if (stray) throw new Error(`esbuild also wrote ${stray.file}; DSH loads only ${file}`)
@@ -145,11 +146,12 @@ async function bundle(entry: string, file: string, options: BuildOptions) {
 
 const targets: { file: string, content: string }[] = []
 
-// The independent WebKit view cannot use the chat page's module loader. Keep this
+// The independent editor cannot use the chat page's module loader. Keep this
 // artifact in the normal bundle pass so the license probe sees its dependencies.
 const panel = await build({
+  absWorkingDir: ROOT,
   entryPoints: [resolve(ROOT, 'src/panel/index.tsx')], outfile: resolve(ROOT, 'bin/panel.js'),
-  format: 'iife', platform: 'browser', bundle: true, target: 'safari17', write: false,
+  format: 'iife', platform: 'browser', bundle: true, target: ['safari17', 'chrome123'], write: false,
   minify: true, loader: { '.css': 'text' }, define: { 'process.env.NODE_ENV': '"production"' },
 })
 targets.push({ file: 'bin/panel.js', content: panel.outputFiles[0].text })

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { createVoiceControls, type VoicePrimitives, type VoiceView } from '@miorin/dsh-voice-dictation/react'
-import { observeMeter } from './bridge.js'
+import { observeMeter, voiceShortcut } from './bridge.js'
 
 // The standalone WebKit view has no DSH module loader. Supply only the small set of
 // button primitives consumed by the shared DSH dictation and review components.
@@ -18,7 +18,7 @@ const ui: VoicePrimitives = {
   Button: ({ size, style, ...props }) => <button {...props} style={style} />,
   Tooltip: ({ label, children }) => {
     const child = children as React.ReactElement<{ title?: string; 'data-voice-action'?: string }>
-    return React.cloneElement(child, { title: child.props['data-voice-action'] === 'start' ? `${label} · ⇧⌘D` : label })
+    return React.cloneElement(child, { title: child.props['data-voice-action'] === 'start' ? `${label} · ${voiceShortcut}` : label })
   },
   StateDot: () => <i className="dot" aria-hidden="true" />,
   IconCheckOutlineRegular: icon('M3 11l4.5 4.5L17 5'),

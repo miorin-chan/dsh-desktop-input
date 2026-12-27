@@ -2,13 +2,13 @@ import type { Context, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-settings'
-// Bundled from @deepseek-ai/schemastery 3.20.2-alpha.3, src/index.ts (array, boolean, object, string).
+// Bundled from @deepseek-ai/schemastery 3.21.0, src/index.ts (array, boolean, object, string).
 import z from '@deepseek-ai/schemastery'
 import { jsonResponse, registerFetchRoute } from '@miorin/dsh-http-bridge/host'
-import { targets } from '../../platforms/targets.mjs'
+import { targetFor } from '../../platforms/targets.mts'
 import { STATUS_PATH, type NativeStatus } from '../status.js'
 import {
-  DEFAULT_DICTATION_SHORTCUTS, DEFAULT_SHORTCUTS, MAX_SHORTCUTS, normalizeShortcutPair, SHORTCUT_PATTERN,
+  MAX_SHORTCUTS, normalizeShortcutPair, shortcutDefaults, SHORTCUT_PATTERN,
 } from '../shortcut.js'
 import { startHelper, type Notify } from './helper.js'
 import { observeLocale } from './locale.js'
@@ -33,9 +33,10 @@ export interface HostConfig {
   compatInsert: Volatile<boolean>
 }
 
+const defaults = shortcutDefaults(process.platform)
 export const Config = z.object({
-  shortcuts: z.array(z.string().pattern(SHORTCUT_PATTERN)).max(MAX_SHORTCUTS).default([...DEFAULT_SHORTCUTS]).volatile(),
-  dictationShortcuts: z.array(z.string().pattern(SHORTCUT_PATTERN)).max(MAX_SHORTCUTS).default([...DEFAULT_DICTATION_SHORTCUTS]).volatile(),
+  shortcuts: z.array(z.string().pattern(SHORTCUT_PATTERN)).max(MAX_SHORTCUTS).default(defaults.shortcuts).volatile(),
+  dictationShortcuts: z.array(z.string().pattern(SHORTCUT_PATTERN)).max(MAX_SHORTCUTS).default(defaults.dictationShortcuts).volatile(),
   autoDictate: z.boolean().default(false).volatile(),
   compatInsert: z.boolean().default(true).volatile(),
 })
@@ -57,12 +58,12 @@ export function apply(ctx: Context, config: HostConfig = Config({})): void {
   // The profile comes from the launcher. Shell environment variables can be inherited from another DSH.
   if (ctx.get('profileContext')?.name !== 'desktop') return
   const { platform, arch } = process
-  const target = targets.find(item => item.os === platform && item.cpu === arch)
+  const target = targetFor(platform, arch)
   if (!target) {
     status = { state: 'unsupported', platform, arch }
     return
   }
-  const component = { package: target.package, version: target.version }
+  const component = { package: target.package, version: target.version, platform: target.os }
   const log = ctx.logger('desktop-input')
   const result = resolveHelper(import.meta.url, target)
   if (!result.ok) {
@@ -72,22 +73,24 @@ export function apply(ctx: Context, config: HostConfig = Config({})): void {
     return
   }
   status = { state: 'starting', ...component }
-  let pair = normalizeShortcutPair(config.shortcuts.get(), config.dictationShortcuts.get())
-  const switches = { autoDictate: config.autoDictate.get(), compatInsert: config.compatInsert.get() }
+  const readPair = () => normalizeShortcutPair(config.shortcuts.get(), config.dictationShortcuts.get(), platform)
+  let pair = readPair()
+  const switches = new Map<'autoDictate' | 'compatInsert', boolean>([['autoDictate', config.autoDictate.get()]])
+  if (target.os === 'darwin') switches.set('compatInsert', config.compatInsert.get())
   let locale: string | null | undefined
   let push: Notify | undefined
   const shortcutPayload = () => ({ toggle: pair.shortcuts, dictation: pair.dictationShortcuts })
   ctx.on('loader/volatile-update', () => {
-    const nextPair = normalizeShortcutPair(config.shortcuts.get(), config.dictationShortcuts.get())
+    const nextPair = readPair()
     if (nextPair.shortcuts.join('|') !== pair.shortcuts.join('|')
       || nextPair.dictationShortcuts.join('|') !== pair.dictationShortcuts.join('|')) {
       pair = nextPair
       push?.('shortcuts', shortcutPayload())
     }
-    for (const key of ['autoDictate', 'compatInsert'] as const) {
+    for (const [key, current] of switches) {
       const next = config[key].get()
-      if (next === switches[key]) continue
-      switches[key] = next
+      if (next === current) continue
+      switches.set(key, next)
       push?.(key, next)
     }
   })
@@ -102,9 +105,9 @@ export function apply(ctx: Context, config: HostConfig = Config({})): void {
     onReady(notify) {
       push = notify
       notify('shortcuts', shortcutPayload())
-      for (const [key, enabled] of Object.entries(switches)) notify(key, enabled)
+      for (const [key, enabled] of switches) notify(key, enabled)
       if (locale !== undefined) notify('locale', locale)
       return () => { if (push === notify) push = undefined }
     },
-  }), 'desktop-input: macOS panel')
+  }), 'desktop-input: native panel')
 }

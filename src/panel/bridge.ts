@@ -2,11 +2,10 @@ import { RecordingError, VoiceRuntime, type RefinementOutcome, type SpeechCatalo
   type VoicePostProcessOptions, type VoiceRecordingHandle, type VoiceRefinement } from '@miorin/dsh-voice-dictation'
 import { voiceMessages } from '@miorin/dsh-voice-dictation/react'
 import { labelsFor, resolveLanguage, type Labels, type Language } from './labels.js'
+import { connectPanel } from './transport.js'
 
 declare global {
   interface Window {
-    webkit: { messageHandlers: { input: { postMessage(value: unknown): Promise<unknown> } } }
-    desktopInput: { signal(type: string, value: unknown): void }
     inputLocale?: string
     inputAutoDictate?: boolean
     systemLanguages?: string[]
@@ -33,7 +32,7 @@ async function loadCatalog() {
   const result = await native<SpeechRemoteResult<SpeechCatalog>>('catalog')
   if (result.ok) duration = result.value.maxDurationSeconds
   const provider = result.ok ? result.value.providers.find(p => p.id === result.value.selection.providerId) : undefined
-  cloudProviderName = provider?.location === 'cloud' ? provider.name : ''
+  cloudProviderName = provider?.location === 'cloud' ? provider.name?.trim() || provider.id : undefined
   return result
 }
 
@@ -45,15 +44,9 @@ export async function startAutoDictation(eligible: () => boolean, start: () => P
   prefetched = result
   try { await start() } finally { prefetched = undefined }
 }
-let serial = 0
-export function native<T = void>(method: string, params: object = {}, signal?: AbortSignal): Promise<T> {
-  const id = ++serial
-  if (signal?.aborted) return Promise.reject(signal.reason)
-  const send = (method: string) => window.webkit.messageHandlers.input.postMessage({ id, method, params: method === 'cancel' ? {} : params })
-  const cancel = () => { void send('cancel').catch(() => {}) }
-  signal?.addEventListener('abort', cancel, { once: true })
-  return send(method).finally(() => signal?.removeEventListener('abort', cancel)) as Promise<T>
-}
+const { mac, native, reply } = connectPanel(window)
+export { mac, native }
+export const voiceShortcut = mac ? '⇧⌘D' : 'Ctrl+Shift+D'
 
 // A pending macOS permission sheet may outlive its capture. Tag callbacks by recording.
 let recording = 0
@@ -63,28 +56,29 @@ export function observeMeter(listener: () => void) {
   return () => { if (draw === listener) draw = undefined }
 }
 let live: { token: number; level: number; interrupted: () => void } | undefined
-let cloudProviderName = ''
+let cloudProviderName: string | undefined
 let duration = 120
+function recordingFailure(error: unknown): never {
+  const reason = error instanceof Error ? error.message : String(error)
+  switch (reason) {
+    case 'empty': case 'permission': case 'deviceMissing': case 'cancelled': case 'interrupted': throw new RecordingError(reason)
+    default: throw new RecordingError('unavailable')
+  }
+}
+
 function capture(): VoiceRecordingHandle {
   const token = ++recording
   return {
     async start(onInterrupt) {
       live = { token, level: 0, interrupted: () => onInterrupt?.(new RecordingError('interrupted')) }
-      try {
-        const messages = currentMessages()
-        const cloud = cloudProviderName ? `${messages.cloud} · ${cloudProviderName}` : ''
-        await native('start', { token, cloud, duration, detail: currentLabels().cloud, start: messages.start, cancel: messages.cancel })
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error)
-        switch (reason) {
-          case 'permission': case 'deviceMissing': case 'cancelled': case 'interrupted': throw new RecordingError(reason)
-          default: throw new RecordingError('unavailable')
-        }
-      }
+      const messages = currentMessages()
+      const cloud = cloudProviderName === undefined ? '' : [messages.cloud, cloudProviderName].filter(Boolean).join(' · ')
+      await native('start', { token, cloud, duration, detail: currentLabels().cloud, start: messages.start, cancel: messages.cancel })
+        .catch(recordingFailure)
     },
     amplitude: () => live?.token === token ? live.level : 0,
     async stop() {
-      const bytes = await native<string>('stop', { token }).catch(() => '')
+      const bytes = await native<string>('stop', { token }).catch(recordingFailure)
       return Uint8Array.from(atob(bytes), char => char.charCodeAt(0))
     },
     async dispose() {
@@ -129,7 +123,13 @@ runtime.setRefinementPlan(async (_, signal) => {
 /** A `posted` draft reached the app without proof that it was inserted. */
 export type Outcome = 'inserted' | 'posted'
 /** A `compatible` destination confirms only the window and accepts a single line. */
-export type Destination = { generation: number; name: string; compatible: boolean; problem: '' | 'permission' | 'unsupported' | 'hidden' | 'protected' | 'changed' | 'uncertain' | 'manual' }
+export type Destination = {
+  generation: number
+  name: string
+  compatible: boolean
+  singleLine?: boolean
+  problem: '' | 'permission' | 'unsupported' | 'hidden' | 'protected' | 'changed' | 'uncertain' | 'manual'
+}
 export function listen(
   binding: (value: Destination) => void,
   hide: () => void,
@@ -138,7 +138,7 @@ export function listen(
   onOpen: (options: { canDictate: boolean; forceDictate: boolean }) => void,
   onShortcut: (role: 'toggle' | 'dictation') => void,
 ) {
-  window.desktopInput = { signal(type, value) {
+  window.desktopInput = { reply, signal(type, value) {
     const data = value as { token: number; level: number }
     switch (type) {
       case 'binding': binding(value as Destination); break

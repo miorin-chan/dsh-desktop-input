@@ -10,7 +10,7 @@ import {
 } from '@miorin/dsh-plugin-test-kit'
 
 const dom = installDomEnvironment({ fromUrl: import.meta.url })
-beforeEach(t => { t.mock.method(globalThis, 'fetch', async () => Response.json({ state: 'web' })) })
+beforeEach(t => { t.mock.method(globalThis, 'fetch', async () => Response.json(ready)) })
 after(() => { dom.restore() })
 
 const ID = 'dsh-desktop-input'
@@ -18,7 +18,9 @@ const PACKAGE = `@miorin/${ID}`
 const SETTINGS = 'plugins.bundle.config'
 const DEFAULT_TOGGLE = ['Control+Option+Space']
 const DEFAULT_DICTATION = ['Dictation']
-const component = { package: '@miorin/dsh-desktop-input-darwin-arm64', version: '1.2.3' }
+const component = { package: '@miorin/dsh-desktop-input-darwin-arm64', version: '1.2.3', platform: 'darwin' } as const
+const windows = { package: '@miorin/dsh-desktop-input-win32-x64', version: '1.2.3', platform: 'win32' } as const
+const linux = { package: '@miorin/dsh-desktop-input-linux', version: '1.2.3', platform: 'linux' } as const
 const ready = {
   ...component, state: 'ready', capabilities: { accessibility: true, microphone: 'granted', shortcuts: 'available' },
 } as const satisfies NativeStatus
@@ -88,6 +90,7 @@ function activate(t: test.TestContext, {
 
   return {
     slots: ctx.slots,
+    form,
     writes: form.setCalls,
     setLocale: (language: string) => roots.act(async () => { ctx.locale.setLocale(language) }),
     getLabels: () => ctx.locale.getNamespace(ID),
@@ -132,9 +135,11 @@ test('the settings page alone uses the DSH carrier and distinguishes web, unsupp
   assert.equal(init.credentials, 'same-origin')
   assert.equal(init.cache, 'no-store')
   assert.match(statusRow(page).textContent!, /web version.*Apple silicon/)
-  value = { state: 'unsupported', platform: 'linux', arch: 'x64' }
+  assert.ok(!page.querySelector('button'))
+  value = { state: 'unsupported', platform: 'linux', arch: 'ia32' }
   await act(async () => t.mock.timers.tick(3000))
-  assert.match(statusRow(page).textContent!, /Unsupported platform \(linux, x64\)/)
+  assert.match(statusRow(page).textContent!, /Unsupported platform \(linux, ia32\)/)
+  assert.ok(!page.querySelector('button'))
   value = { state: 'starting', ...component }
   await act(async () => t.mock.timers.tick(3000))
   assert.match(statusRow(page).textContent!, /Starting the editor/)
@@ -170,6 +175,96 @@ test('live capabilities and language change independently of configuration and i
   assert.match(statusRow(page).textContent!, /Accessibility access granted.*Microphone access granted.*All shortcuts/)
   assert.ok(statusRow(page).querySelector('[data-state-dot="done"]'))
   assert.deepEqual(writes, [])
+})
+
+test('Windows uses host key names, retains recording through a status refresh and restores the PC default', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let value: NativeStatus = { ...ready, ...windows }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(value))
+  const recordingCalls: boolean[] = []
+  const { render, act, writes } = activate(t, { recordingCalls })
+  const page = await render('page')
+  assert.match(statusRow(page).textContent!, /Windows.*system tray/)
+  assert.equal(page.querySelectorAll('[role="switch"]').length, 1)
+  assert.doesNotMatch(page.textContent!, /Apple|F5|menu bar|Accessibility|⌃|⌥|⌘/)
+  assert.ok(page.querySelector('button[aria-label="Remove shortcut: Ctrl+Alt+Space"]'))
+  const reset = page.querySelector<HTMLButtonElement>('button[aria-label="Restore default dictation shortcuts"]')
+  assert.ok(reset && !reset.disabled)
+  await act(async () => reset.click())
+  assert.deepEqual(writes, [['dictationShortcuts', ['Control+Option+D']]])
+  assert.equal(reset.disabled, true)
+  const record = page.querySelector<HTMLButtonElement>('[data-shortcut-group="dictation"] button[aria-pressed]')
+  assert.ok(record)
+  await act(async () => record.click())
+  const press = (code: string, key: string, metaKey = false) => act(async () => {
+    dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code, key, metaKey, bubbles: true, cancelable: true }))
+  })
+  await press('KeyA', 'a')
+  assert.match(page.textContent!, /Include Ctrl, Alt, or Win/)
+  value = { ...ready, ...windows, capabilities: { accessibility: false, microphone: 'denied', shortcuts: 'limited' } }
+  await act(async () => t.mock.timers.tick(3000))
+  assert.match(statusRow(page).textContent!, /Copy the draft.*Microphone access denied.*other keys/)
+  assert.deepEqual(recordingCalls, [true])
+  await press('KeyY', 'z', true)
+  assert.deepEqual(writes.at(-1), ['dictationShortcuts', ['Control+Option+D', 'Command+Z']])
+  assert.deepEqual(recordingCalls, [true, false])
+  assert.ok(page.querySelector('button[aria-label="Remove shortcut: Win+Z"]'))
+})
+
+test('Linux exposes only the shortcuts reported by the session and preserves settings across a switch', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const x11 = { ...ready, ...linux, capabilities: { ...ready.capabilities, session: 'x11' } } as const
+  let value: NativeStatus = x11
+  t.mock.method(globalThis, 'fetch', async () => Response.json(value))
+  const recordingCalls: boolean[] = []
+  const { render, act, writes } = activate(t, {
+    recordingCalls,
+    form: { status: 'ready', writable: true, value: { shortcuts: ['Command+Space'], dictationShortcuts: ['F5'], autoDictate: true } },
+  })
+  const page = await render('page', 'zh')
+  const refresh = (next: NativeStatus) => act(async () => { value = next; t.mock.timers.tick(3000) })
+  assert.match(statusRow(page).textContent!, /Linux · X11.*AT-SPI.*键盘按钮/)
+  assert.ok(page.querySelector('button[aria-label="移除快捷键: Super+Space"]'))
+  assert.ok(page.querySelector('[data-shortcut="F5"]'))
+  assert.doesNotMatch(page.textContent!, /苹果|听写键|识别不到输入框|菜单栏/)
+  const record = page.querySelector<HTMLButtonElement>('[data-shortcut-group="toggle"] button[aria-pressed]')
+  assert.ok(record)
+  await act(async () => record.click())
+  await refresh({ ...x11, capabilities: { ...x11.capabilities, shortcuts: 'unsupported' } })
+  assert.match(statusRow(page).textContent!, /X11.*libxcb/)
+  assert.ok(!page.querySelector('[data-shortcut-group]'))
+  assert.deepEqual(recordingCalls, [true, false])
+  await refresh({ ...x11, capabilities: { session: 'wayland', accessibility: false, microphone: 'unavailable', shortcuts: 'unsupported' } })
+  assert.match(statusRow(page).textContent!, /Wayland.*AT-SPI 2.*手动复制.*GStreamer.*全局快捷键.*键盘按钮/)
+  assert.doesNotMatch(page.textContent!, /libxcb|唤起快捷键|录音快捷键/)
+  assert.ok(!page.querySelector('[data-shortcut-group]'))
+  assert.equal(page.querySelector('[role="switch"]')?.getAttribute('aria-checked'), 'true')
+  await refresh(x11)
+  assert.equal(page.querySelectorAll('[data-shortcut-group]').length, 2)
+  assert.deepEqual(writes, [])
+})
+
+test('missing desktop prerequisites offer targeted recovery without a plugin reinstall', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let value: NativeStatus = ready
+  t.mock.method(globalThis, 'fetch', async () => Response.json(value))
+  const { render, act } = activate(t)
+  const page = await render('page')
+  for (const [target, reason, repair] of [
+    [windows, 'webview2', /WebView2 Runtime 123.*Install or repair/],
+    [windows, 'display', /graphical desktop.*Windows Explorer/],
+    [linux, 'python', /Python 3\.9.*\/usr\/bin\/python3.*Install or repair/],
+    [linux, 'gtk', /PyGObject.*GTK 3.*Install or repair/],
+    [linux, 'webkitgtk', /WebKitGTK 4\.1.*2\.46.*Install or repair/],
+    [linux, 'display', /graphical desktop.*X11 or Wayland/],
+  ] as const) {
+    value = { ...target, state: 'failed', reason }
+    await act(async () => t.mock.timers.tick(3000))
+    const row = statusRow(page)
+    assert.match(row.textContent!, repair)
+    assert.doesNotMatch(row.textContent!, /Reinstall|Mac/)
+    assert.ok(row.textContent?.includes(`${target.package}@${target.version}`))
+  }
 })
 
 test('component and startup failures identify the expected package and offer an appropriate repair', async t => {
@@ -307,9 +402,50 @@ test('inserting without a detected text field can be turned off and saves withou
   assert.equal(auto.getAttribute('aria-checked'), 'false')
 })
 
+test('a captured shortcut can move by button in one revision, or stay assigned on refusal', async t => {
+  const { form, render, act } = activate(t)
+  const page = await render('page', 'zh')
+  const toggles = '[data-shortcut-group="toggle"]'
+  const dictation = '[data-shortcut-group="dictation"]'
+  const move = () => page.querySelector<HTMLButtonElement>(`${dictation} [aria-label="将 听写键 (F5) 改为唤起快捷键"]`)
+  const previous = form.getSnapshot()
+  const transaction = {
+    kind: 'mutate', expectedRevision: previous.revision,
+    ops: [
+      { op: 'set', path: ['shortcuts'], value: ['Control+Option+Space', 'Dictation'] },
+      { op: 'set', path: ['dictationShortcuts'], value: [] },
+    ],
+  }
+  form.setRejectWrites(true)
+  await act(async () => move()?.click())
+  assert.deepEqual(form.writes, [transaction])
+  assert.equal(form.getSnapshot(), previous)
+  assert.ok(page.querySelector('[role="alert"]'))
+  assert.ok(page.querySelector(`${dictation} [data-shortcut="Dictation"]`))
+  assert.ok(!page.querySelector(`${toggles} [data-shortcut="Dictation"]`))
+
+  form.setRejectWrites(false)
+  await act(async () => move()?.click())
+  assert.deepEqual(form.writes, [transaction, transaction])
+  assert.equal(form.getSnapshot().revision, previous.revision! + 1)
+  assert.ok(!page.querySelector('[role="alert"]'))
+  assert.ok(!page.querySelector(`${dictation} [data-shortcut="Dictation"]`))
+  assert.ok(page.querySelector(`${toggles} [data-shortcut="Dictation"]`))
+  await act(async () => {
+    page.querySelector<HTMLButtonElement>(`${toggles} [aria-label="将 听写键 (F5) 改为录音快捷键"]`)?.click()
+  })
+  assert.deepEqual(form.getSnapshot().value, previous.value)
+  assert.equal(form.getSnapshot().revision, previous.revision! + 2)
+
+  await act(async () => {
+    form.replaceValue({ ...previous.value!, shortcuts: Array.from({ length: 16 }, (_, i) => `F${i + 1}`) })
+  })
+  assert.equal(move()?.disabled, true)
+})
+
 test('toggle and dictation shortcut groups support editing, recording, reset, and mutual exclusion', async t => {
   const recordingCalls: boolean[] = []
-  const { writes, render, act } = activate(t, { recordingCalls })
+  const { form, writes, render, act } = activate(t, { recordingCalls })
   const page = await render('page', 'en')
 
   const toggleGroup = page.querySelector<HTMLElement>('[data-shortcut-group="toggle"]')
@@ -362,19 +498,24 @@ test('toggle and dictation shortcut groups support editing, recording, reset, an
   assert.deepEqual(chips(toggleGroup), ['Option+Space'])
 
   await act(async () => { buttonIn(dictationGroup, 'Record shortcut')?.click() })
+  assert.match(page.textContent!, /move an existing shortcut/)
+  const expectedRevision = form.getSnapshot().revision
   await act(async () => {
     dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code: 'Space', key: ' ', altKey: true, bubbles: true, cancelable: true }))
   })
-  assert.deepEqual(writes.slice(-2), [['shortcuts', []], ['dictationShortcuts', ['Dictation', 'Option+Space']]])
+  assert.deepEqual(form.writes.at(-1), { kind: 'mutate', expectedRevision, ops: [
+    { op: 'set', path: ['shortcuts'], value: [] },
+    { op: 'set', path: ['dictationShortcuts'], value: ['Dictation', 'Option+Space'] },
+  ] })
   assert.deepEqual(chips(toggleGroup), [])
   assert.deepEqual(chips(dictationGroup), ['Dictation', 'Option+Space'])
 
-  const writeCount = writes.length
+  const writeCount = form.writes.length
   await act(async () => { buttonIn(dictationGroup, 'Record shortcut')?.click() })
   await act(async () => {
     dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }))
   })
-  assert.equal(writes.length, writeCount)
+  assert.equal(form.writes.length, writeCount)
   assert.deepEqual(recordingCalls, [true, false, true, false, true, false])
 
   await act(async () => { resetToggle.click() })

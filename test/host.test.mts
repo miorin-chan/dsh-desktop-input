@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { boot, loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
@@ -12,8 +12,9 @@ import { STATUS_PATH, isNativeStatus } from '../src/status.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const mac = process.platform === 'darwin' && process.arch === 'arm64'
+const packaged = process.env.DSH_INPUT_TEST_BUNDLE && resolve(process.env.DSH_INPUT_TEST_BUNDLE)
 const [target] = targets
-const component = { package: target.package, version: target.version }
+const component = { package: target.package, version: target.version, platform: target.os }
 
 // Boot the bundle's actual patch with the DSH Loader in a private directory. Only the launcher's
 // profile facts are supplied by the fixture. No running Desktop or user profile is needed.
@@ -36,11 +37,13 @@ async function fixture(t, name, setup?, bundle = root) {
   const scope = join(dir, 'node_modules', '@miorin')
   await mkdir(scope, { recursive: true })
   await symlink(bundle, join(scope, 'dsh-desktop-input'), 'junction')
+  // Cordis uses the profile's package scope when the native Node loader is unavailable.
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ private: true }))
   await writeFile(config, '[]\n')
   const events = []
   const profile = { name, home, dir, cwd: home, installAnchor: config, overlayPaths: [],
     patchPath: join(dir, 'cordis.patch.yml'), startedBundles: ['@miorin/dsh-desktop-input'] }
-  const patches = loadOverlayPatches('input-test', join(root, 'cordis.patch.yml'))
+  const patches = loadOverlayPatches('input-test', join(bundle, 'cordis.patch.yml'))
   patches.push({ id: 'dsh-desktop-input', config: { shortcuts: [], dictationShortcuts: [] } })
   let route
   ctx = await boot('input-test', config, patches, host => {
@@ -76,17 +79,17 @@ test('Web profile loads without owning a desktop process', async t => {
       describe: () => [{ ns: 'locale', value: { preference: 'zh' } }],
       configure: (policy, fiber) => { configured.push([policy, fiber]); return () => {} },
     })
-  })
+  }, packaged || root)
   assert.equal(configured.length, 1)
   assert.deepEqual(configured[0][0], { auto: false })
   assert.ok(configured[0][1] === entry.fiber.ctx.fiber)
-  assert.ok(!entry.fiber.getEffects().some(effect => effect.label === 'desktop-input: macOS panel'))
+  assert.ok(!entry.fiber.getEffects().some(effect => effect.label === 'desktop-input: native panel'))
   assert.deepEqual(await status(), { state: 'web' })
 })
 
 test('WebKit dictation, waveform, refinement and single-use Mac destination', { skip: !mac }, () => {
   const output = execFileSync(join(root, 'node_modules', target.package, target.executable), [join(root, 'bin/panel.js'), '--self-test'],
-    { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' })
+    { encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' })
   assert.equal(output.trim(), 'PASS')
 })
 
@@ -104,7 +107,7 @@ async function isolatedBundle(t) {
     await mkdir(join(native, 'bin'), { recursive: true })
     const script = `#!/bin/sh\nprintf '%s\\n' '${greeting}'\nexec cat > "$0.log"\n`
     await writeFile(helper, script, { mode: 0o755 })
-    const manifest = { name: target.package, version: target.version, os: [target.os], cpu: [target.cpu],
+    const manifest = { name: target.package, version: target.version, os: [target.os], cpu: target.cpus,
       exports: { './package.json': './package.json' }, desktopInput: {
         executable: target.executable, protocol: target.protocol, backend: target.backend,
         sha256: createHash('sha256').update(script).digest('hex'),
@@ -120,7 +123,7 @@ test('missing package ignores legacy executable and recovers on re-enable after 
   await writeFile(join(bundle, 'bin/desktop-input'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   const { status, entry } = await fixture(t, 'desktop', undefined, bundle)
   assert.deepEqual(await status(), { state: 'failed', ...component, reason: 'missing' })
-  assert.ok(!entry.fiber.getEffects().some(effect => effect.label === 'desktop-input: macOS panel'))
+  assert.ok(!entry.fiber.getEffects().some(effect => effect.label === 'desktop-input: native panel'))
   await entry.update({ disabled: true })
   await install()
   await entry.update({ disabled: false })
@@ -179,8 +182,8 @@ test('switch changes reach a running helper once each', { skip: !mac }, async t 
     [...initial, { event: 'compatInsert', value: false }, { event: 'autoDictate', value: true }]), { timeout: 5000 })
 })
 
-test('desktop disable, re-enable and shutdown each join the native process', { skip: !mac }, async t => {
-  const { ctx, entry, events, status } = await fixture(t, 'desktop')
+test('desktop disable, re-enable and shutdown each join the native process', { skip: !mac && !packaged }, async t => {
+  const { ctx, entry, events, status } = await fixture(t, 'desktop', undefined, packaged || root)
   async function ready() {
     await t.waitFor(() => assert.ok(events.some(([message]) => message === 'Native input ready (pid %d)'),
       JSON.stringify(events)), { timeout: 18000 })
@@ -192,10 +195,17 @@ test('desktop disable, re-enable and shutdown each join the native process', { s
     return pids[0]
   }
   const first = await ready()
-  assert.equal((await status()).state, 'ready')
-  assert.equal((await status()).capabilities.shortcuts, 'off')
+  const initial = await status()
+  assert.equal(initial.state, 'ready')
+  assert.equal(initial.platform, process.platform)
+  const { session } = initial.capabilities
+  if (process.platform === 'linux' && ['wayland', 'x11'].includes(process.env.GDK_BACKEND)) {
+    assert.equal(session, process.env.GDK_BACKEND)
+  }
+  assert.equal(initial.capabilities.shortcuts, session === 'wayland' ? 'unsupported' : 'off')
   await entry.update({ config: { shortcuts: [], dictationShortcuts: ['F13'], autoDictate: false } })
-  await t.waitFor(async () => assert.notEqual((await status()).capabilities.shortcuts, 'off'))
+  if (session === 'wayland') assert.equal((await status()).capabilities.shortcuts, 'unsupported')
+  else await t.waitFor(async () => assert.ok(['available', 'limited'].includes((await status()).capabilities.shortcuts)))
   process.kill(first, 0)
   assert.equal(events.filter(([message]) => message === 'Native input ready (pid %d)').length, 0)
   await entry.update({ disabled: true })

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Entrada de texto en el escritorio",
-    "description": "Pulse ⌃⌥Espacio para abrir el editor flotante e insertar texto en apps de Mac compatibles con permiso de Accesibilidad. El envío de audio al proveedor de dictado en la nube o de texto a un modelo mediante el complemento de revisión puede generar cargos."
+    "description": "Abra el editor flotante desde su icono e inserte texto en aplicaciones compatibles (Windows requiere WebView2 y Linux, WebKitGTK). El envío de audio al proveedor de dictado en la nube o de texto a un modelo mediante el complemento de revisión puede generar cargos."
   }
 }

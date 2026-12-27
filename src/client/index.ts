@@ -13,8 +13,17 @@ export function apply(ctx: Context): void {
   ctx.slots.inject(SETTINGS, () => ctx.slots.register({
     name: SETTINGS, key: PACKAGE, locale: NS,
     inject: (): SettingsInjected => ({
-      writeShortcuts: shortcuts => preferences.set('shortcuts', shortcuts),
-      writeDictationShortcuts: shortcuts => preferences.set('dictationShortcuts', shortcuts),
+      writeShortcuts: change => {
+        if ('revision' in change) {
+          // Moving a key must not lose it if the Host refuses the destination group.
+          return preferences.mutate([
+            { op: 'set', path: ['shortcuts'], value: change.shortcuts },
+            { op: 'set', path: ['dictationShortcuts'], value: change.dictationShortcuts },
+          ], change.revision)
+        }
+        return change.shortcuts ? preferences.set('shortcuts', change.shortcuts)
+          : preferences.set('dictationShortcuts', change.dictationShortcuts)
+      },
       writeAutoDictate: autoDictate => preferences.set('autoDictate', autoDictate),
       writeCompatInsert: compatInsert => preferences.set('compatInsert', compatInsert),
       setRecording: active => {

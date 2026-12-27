@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPassageRefinement, insertTranscript, type DraftRange, type DictationAction } from '@miorin/dsh-voice-dictation'
-import { currentAutoDictate, currentLabels, currentLanguage, listen, native, runtime, startAutoDictation, type Destination, type Outcome } from './bridge.js'
+import { currentAutoDictate, currentLabels, currentLanguage, listen, mac, native, runtime, startAutoDictation,
+  voiceShortcut, type Destination, type Outcome } from './bridge.js'
 import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
 import { labelsFor, type Language } from './labels.js'
 import { localPlan } from './local.js'
@@ -21,8 +22,10 @@ function Composer() {
   const [language, setLanguage] = useState<Language>(currentLanguage)
   const t = labelsFor(language)
   const [draft, setDraft] = useState('')
-  const [{ generation, name, compatible, problem }, setDestination] = useState<Destination>({ generation: 0, name: '', compatible: false, problem: '' })
-  const [note, hint] = useState<'' | 'unchanged'>('')
+  const [binding, setDestination] = useState<Destination>({ generation: 0, name: '', compatible: false, problem: '' })
+  const { generation, name, compatible, problem } = binding
+  const singleLine = compatible || binding.singleLine === true
+  const [note, hint] = useState<'' | 'unchanged' | 'copied' | 'copyFailed'>('')
   const [manual, setManual] = useState<DictationAction>()
   const [composing, setComposing] = useState(false)
   const [sending, setSending] = useState(false)
@@ -35,6 +38,11 @@ function Composer() {
   const field = () => editor.current!
   const read = () => editor.current?.value ?? ''
   const range = () => ({ start: field().selectionStart, end: field().selectionEnd })
+  async function copy(text: string) {
+    const epoch = openEpoch.current
+    const result = await native<unknown>('copy', { text }).catch(() => 'failed')
+    if (!mac && epoch === openEpoch.current) hint(result === 'failed' ? 'copyFailed' : 'copied')
+  }
   function replace(text: string, selection: DraftRange) {
     if (marking.current || !editor.current) return { kind: 'blocked' as const }
     const result = insertTranscript(read(), text, selection)
@@ -81,12 +89,12 @@ function Composer() {
   }), setManual), [])
   const voice = useVoiceDictation({
     runtime, locale: language, scopeKey: 'desktop', editorRef: editor, disabled: composing || sending,
-    singleLine: compatible,
+    singleLine,
     getDraft: read, getRange: range, insertText: replace, onCancel: () => {
       setPendingClose(false)
       field().focus()
     },
-    copyText: text => { void native('copy', { text }) },
+    copyText: text => { void copy(text) },
   })
   const current = useRef(voice)
   current.current = voice
@@ -96,9 +104,10 @@ function Composer() {
   const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy' || manual?.kind === 'busy'
   const present = !!draft.trim()
   const destination = compatible ? `${name} · ${t.unconfirmed}` : name
-  const ready = compatible ? t.compatibleReady : t.ready
-  const multiline = compatible && lineBreak.test(draft)
-  const notice = multiline ? 'multiline' : note
+  const ready = singleLine ? t.compatibleReady : t.ready
+  const multiline = singleLine && lineBreak.test(draft)
+  const copyResult = note === 'copied' || note === 'copyFailed'
+  const notice = multiline ? (compatible ? 'multiline' : 'singleLine') : note
   const canInsert = generation > 0 && !busy && !composing && !sending && present && !multiline
   const compactVoice = voice.expanded && !draft && !editorShown && state.phase !== 'review'
   const compact = !problem && !notice && !manual?.review && !action?.review && (voice.expanded ? compactVoice : !wrapped)
@@ -210,8 +219,18 @@ function Composer() {
     else void submitOrBeep()
   }, [pendingClose, state, action?.kind, manual?.kind, generation, draft, composing, sending])
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(() => void native('size', { height: card.current!.offsetHeight }))
-    observer.observe(card.current!)
+    const root = card.current!
+    const resize = () => {
+      // The viewport starts at one row. Use the screen's work area to avoid a height feedback loop.
+      const area = field()
+      const available = window.screen.availHeight || 640
+      const other = root.offsetHeight - area.offsetHeight
+      area.style.maxHeight = `${Math.max(36, Math.min(336, available - other))}px`
+      void native('size', { height: root.offsetHeight })
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(root)
+    window.addEventListener('resize', resize)
     listen(next => { setDestination(next); hint('') }, () => {
       openEpoch.current += 1
       setPendingClose(false)
@@ -244,7 +263,7 @@ function Composer() {
       }
     }, role => onShortcutRef.current(role))
     void native('ready', { title: currentLabels().title })
-    return () => observer.disconnect()
+    return () => { observer.disconnect(); window.removeEventListener('resize', resize) }
   }, [local])
 
   function merge() {
@@ -258,8 +277,9 @@ function Composer() {
   }
   async function more() {
     const command = await native<string>('menu', { paste: t.paste, close: t.close, merge: t.merge,
-      ready: `${ready} · ⇧⌘D ${voice.messages.start}`, sample: t.sample, copy: t.copy, empty: !read().trim() })
-    if (command === 'copy') void native('copy', { text: read() })
+      ready: `${generation ? ready + ' · ' : ''}${voiceShortcut} ${voice.messages.start}`,
+      sample: t.sample, copy: t.copy, empty: !read().trim() })
+    if (command === 'copy') void copy(read())
     if (command === 'merge') merge()
     if (command === 'sample' && !read()) replace(t.sample, { start: 0, end: 0 })
   }
@@ -268,7 +288,7 @@ function Composer() {
     submitting.current = true
     setSending(true)
     try {
-      const outcome = await native<Outcome | null>('insert', { text: draft, generation })
+      const outcome = await native<Outcome | null>('insert', { text: draft, generation }).catch(() => null)
       if (!outcome || marking.current || read() !== draft) return false
       current.current.clearAction()
       local.clear()
@@ -314,7 +334,7 @@ function Composer() {
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {})
   onKeyDownRef.current = event => {
     if (event.isComposing || event.keyCode === 229 || marking.current) return
-    if (event.metaKey && event.shiftKey && !event.ctrlKey && !event.altKey && event.code === 'KeyD') {
+    if (event.metaKey === mac && event.ctrlKey !== mac && event.shiftKey && !event.altKey && event.code === 'KeyD') {
       event.preventDefault()
       if (event.repeat || sending) return
       setPendingClose(false)
@@ -380,9 +400,10 @@ function Composer() {
     </div>
     {problem ? <div className="note issue" role="status" data-problem={problem}>
       <span>{t[problem]}</span>
-      {problem === 'permission' && <button onClick={() => void native('permission')}>{t.settings}</button>}
-      {present && <button onClick={() => void native('copy', { text: read() })}>{t.copy}</button>}
+      {mac && problem === 'permission' && <button onClick={() => void native('permission')}>{t.settings}</button>}
+      {present && <button onClick={() => void copy(read())}>{t.copy}</button>}
     </div> : notice && <div className="note" role="status" data-notice={notice}>{t[notice]}</div>}
+    {(problem || multiline) && copyResult && <div className="note" role="status" data-notice={note}>{t[note]}</div>}
     <div className="tools">
       {voice.expanded ? state.phase === 'recording' ? <CaptureRow voice={voice} /> : <VoiceActivity voice={voice} /> : <>
         <button className="round" aria-label={t.more} title={t.more} data-action="more" onMouseDown={e => e.preventDefault()} onClick={more}><Plus size={18} /></button>
@@ -393,7 +414,7 @@ function Composer() {
             toggleEdit: local.toggle, review: local.review, apply: local.apply } : voice} />
         </div>
       </>}
-      <button className="round send" aria-label={t.insert} title={`${destination || t.insert} · ${ready}`} data-action="insert"
+      <button className="round send" aria-label={t.insert} title={problem ? t[problem] : `${destination || t.insert} · ${ready}`} data-action="insert"
         onMouseDown={e => e.preventDefault()} disabled={!canInsert} onClick={submit}><Up size={16} /></button>
     </div>
   </main>

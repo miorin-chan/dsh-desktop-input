@@ -8,14 +8,15 @@ import type { PackageFailure } from '../status.js'
 
 type Resolution = { ok: true; executable: string; panel: string } | { ok: false; reason: PackageFailure }
 
-function only(items: unknown, expected: string) {
-  return Array.isArray(items) && items.length === 1 && items[0] === expected
+function matches(items: unknown, expected: readonly string[]) {
+  return Array.isArray(items) && items.length === expected.length && expected.every((item, i) => item === items[i])
 }
 
 /** Resolve relative to the actual consumer, including when the main package is linked into a profile. */
 export function resolveHelper(entry: string, target: Target): Resolution {
-  const consumer = dirname(realpathSync(fileURLToPath(entry)))
-  const resolve = createRequire(entry).resolve
+  const script = realpathSync(fileURLToPath(entry))
+  const consumer = dirname(script)
+  const resolve = createRequire(script).resolve
   let manifest: string
   try {
     manifest = resolve(`${target.package}/package.json`)
@@ -36,13 +37,13 @@ export function resolveHelper(entry: string, target: Target): Resolution {
     if (manifest !== join(root, 'package.json') || !statSync(manifest).isFile()) return { ok: false, reason: 'invalid' }
     const pkg = JSON.parse(readFileSync(manifest, 'utf8'))
     const native = pkg.desktopInput
-    if (pkg.name !== target.package || pkg.version !== target.version || !only(pkg.os, target.os) || !only(pkg.cpu, target.cpu)
+    if (pkg.name !== target.package || pkg.version !== target.version || !matches(pkg.os, [target.os]) || !matches(pkg.cpu, target.cpus)
       || native?.protocol !== target.protocol || native.backend !== target.backend || native.executable !== target.executable) {
       return { ok: false, reason: 'mismatch' }
     }
     executable = join(root, target.executable)
     if (realpathSync(executable) !== executable || !statSync(executable).isFile()) return { ok: false, reason: 'invalid' }
-    accessSync(executable, constants.X_OK)
+    accessSync(executable, target.backend === 'webkitgtk' ? constants.R_OK : constants.X_OK)
     if (createHash('sha256').update(readFileSync(executable)).digest('hex') !== native.sha256) return { ok: false, reason: 'invalid' }
   } catch { return { ok: false, reason: 'invalid' } }
 

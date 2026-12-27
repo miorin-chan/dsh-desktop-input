@@ -1,6 +1,7 @@
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import {
-  Button, IconCloseOutlineRegular, IconMicrophoneOutlineRegular, IconPlusOutlineRegular,
+  Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular,
+  IconCloseOutlineRegular, IconMicrophoneOutlineRegular, IconPlusOutlineRegular,
   IconRefreshOutlineRegular, ShortcutKeys, Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -12,11 +13,11 @@ import {
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Preferences } from '../host'
 import {
-  areDefaultShortcuts, DEFAULT_DICTATION_SHORTCUTS, DEFAULT_SHORTCUTS, DICTATION_SHORTCUT,
-  MAX_SHORTCUTS, normalizeShortcutPair, recordShortcutKeyDown, shortcutKeycaps,
+  areDefaultShortcuts, DICTATION_SHORTCUT, MAX_SHORTCUTS, modifierLabels, normalizeShortcutPair,
+  recordShortcutKeyDown, shortcutDefaults, shortcutKeycaps,
 } from '../shortcut'
 import type { NS } from './labels'
-import { NativeStatusRow } from './native-status'
+import { NativeStatusRow, useNativeStatus } from './native-status'
 
 export const SETTINGS = 'plugins.bundle.config'
 export const PACKAGE = '@miorin/dsh-desktop-input'
@@ -30,16 +31,16 @@ ${S} .dsh-di-chip {
   box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3);
   color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; white-space: nowrap;
 }
-${S} .dsh-di-chip-remove {
+${S} .dsh-di-chip > button {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
   width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px;
   background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer;
 }
-${S} .dsh-di-chip-remove:disabled { opacity: 0.45; cursor: default; }
+${S} .dsh-di-chip > button:disabled { opacity: 0.45; cursor: default; }
 @media (hover: hover) {
-  ${S} .dsh-di-chip-remove:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+  ${S} .dsh-di-chip > button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 }
-${S} .dsh-di-chip-remove:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
+${S} .dsh-di-chip > button:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
 ${S} .dsh-di-recording {
   color: var(--dsw-alias-state-business-primary);
   --dsh-button-outline-color: var(--dsw-alias-state-business-primary);
@@ -48,9 +49,13 @@ ${S} .dsh-di-recording {
 [data-dsh-aggregate-member] ${S} .dsh-di-chip { height: 24px; font-size: 11.5px; }
 `
 
+type ShortcutChange =
+  | { shortcuts: string[]; dictationShortcuts?: never }
+  | { shortcuts?: never; dictationShortcuts: string[] }
+  | { shortcuts: string[]; dictationShortcuts: string[]; revision: number | undefined }
+
 export interface SettingsInjected {
-  readonly writeShortcuts: (shortcuts: string[]) => Promise<boolean>
-  readonly writeDictationShortcuts: (shortcuts: string[]) => Promise<boolean>
+  readonly writeShortcuts: (change: ShortcutChange) => Promise<boolean>
   readonly writeAutoDictate: (autoDictate: boolean) => Promise<boolean>
   readonly writeCompatInsert: (compatInsert: boolean) => Promise<boolean>
   readonly setRecording?: (active: boolean) => void
@@ -88,54 +93,49 @@ function SwitchRow({ title, hint, value, write, disabled, feedbackOf }: {
   )
 }
 
-/** Plugin page settings for shortcuts, automatic dictation on open, and insertion without a detected text field. */
-export function Settings({
-  view, t, writeShortcuts, writeDictationShortcuts, writeAutoDictate, writeCompatInsert, setRecording, usePreferences,
+export function Settings(props: SettingsProps) {
+  return props.view === 'page' ? <SettingsPage {...props} /> : null
+}
+
+function SettingsPage({
+  t, writeShortcuts, writeAutoDictate, writeCompatInsert, setRecording, usePreferences,
 }: SettingsProps) {
-  const { status, writable, value } = usePreferences((form: ConfigFormSnapshot<Preferences>) => form)
-  const shortcutsOk = useRef(false)
-  const dictationOk = useRef(false)
-  const saveShortcuts = useKnobSave(async (next: string[]) => {
-    shortcutsOk.current = false
-    shortcutsOk.current = await writeShortcuts(next)
-    return shortcutsOk.current
-  })
-  const saveDictation = useKnobSave(async (next: string[]) => {
-    dictationOk.current = false
-    dictationOk.current = await writeDictationShortcuts(next)
-    return dictationOk.current
-  })
+  // The browser can be on a different computer. Only the Host knows which shortcuts are usable.
+  const native = useNativeStatus()
+  const platform = native.state === 'starting' || native.state === 'ready' || native.state === 'failed' ? native.platform : undefined
+  const showShortcuts = native.state === 'ready' ? native.capabilities.shortcuts !== 'unsupported'
+    : platform === 'darwin' || platform === 'win32'
+  const { status, writable, value, revision } = usePreferences((form: ConfigFormSnapshot<Preferences>) => form)
+  const save = useKnobSave(writeShortcuts)
+  const [saveTarget, setSaveTarget] = useState<ShortcutTarget>()
   const shortcutsDescription = useId()
   const dictationDescription = useId()
   const [recordingTarget, setRecordingTarget] = useState<ShortcutTarget | null>(null)
   const [needModifierTarget, setNeedModifierTarget] = useState<ShortcutTarget | null>(null)
 
-  const shortcutsSaving = saveShortcuts.pending !== undefined || saveDictation.pending !== undefined
+  const shortcutsSaving = save.pending !== undefined
   const baseDisabled = status !== 'ready' || !writable
-  const shortcutsDisabled = baseDisabled || shortcutsSaving
+  const shortcutsDisabled = !showShortcuts || baseDisabled || shortcutsSaving
   const { shortcuts, dictationShortcuts } = normalizeShortcutPair(
-    saveShortcuts.pending ?? value?.shortcuts,
-    saveDictation.pending ?? value?.dictationShortcuts,
+    save.pending?.shortcuts ?? value?.shortcuts,
+    save.pending?.dictationShortcuts ?? value?.dictationShortcuts,
+    platform,
   )
 
-  const commitGroup = async (target: ShortcutTarget, next: string[]) => {
+  const commitGroup = (target: ShortcutTarget, next: string[]) => {
     setRecordingTarget(null)
     setNeedModifierTarget(null)
-    if (target === 'shortcuts') {
-      if (dictationShortcuts.some(item => next.includes(item))) {
-        dictationOk.current = false
-        await saveDictation.commit(dictationShortcuts.filter(item => !next.includes(item)))
-        if (!dictationOk.current) return
-      }
-      await saveShortcuts.commit(next)
-    } else {
-      if (shortcuts.some(item => next.includes(item))) {
-        shortcutsOk.current = false
-        await saveShortcuts.commit(shortcuts.filter(item => !next.includes(item)))
-        if (!shortcutsOk.current) return
-      }
-      await saveDictation.commit(next)
-    }
+    if (shortcutsDisabled) return
+    setSaveTarget(target)
+    const isToggle = target === 'shortcuts'
+    const other = isToggle ? dictationShortcuts : shortcuts
+    const remaining = other.filter(item => !next.includes(item))
+    if (remaining.length === other.length) return save.commit(isToggle ? { shortcuts: next } : { dictationShortcuts: next })
+    return save.commit({
+      shortcuts: isToggle ? next : remaining,
+      dictationShortcuts: isToggle ? remaining : next,
+      revision,
+    })
   }
 
   const latestRef = useRef({
@@ -155,12 +155,12 @@ export function Settings({
   }, [shortcutsDisabled, recordingTarget])
 
   useEffect(() => {
-    if (recordingTarget === null) return
+    if (recordingTarget === null || !platform) return
     latestRef.current.setRecording?.(true)
     const onKeyDown = (event: KeyboardEvent) => {
       event.preventDefault()
       event.stopPropagation()
-      const result = recordShortcutKeyDown(event)
+      const result = recordShortcutKeyDown(event, platform)
       if (result.kind === 'ignore') return
       if (result.kind === 'cancel') { stopRecording(); return }
       if (result.kind === 'needModifier') { setNeedModifierTarget(latestRef.current.recordingTarget); return }
@@ -179,9 +179,7 @@ export function Settings({
       window.removeEventListener('blur', stopRecording)
       latestRef.current.setRecording?.(false)
     }
-  }, [recordingTarget !== null])
-
-  if (view !== 'page') return null
+  }, [recordingTarget !== null, platform])
 
   const feedbackOf: Feedback = (active, saving = false, failed = false) => {
     const key = active ? knobsFeedbackKey({ status, writable, saving, failed }) : undefined
@@ -189,15 +187,18 @@ export function Settings({
   }
 
   const renderShortcutRow = (target: ShortcutTarget) => {
+    if (!platform || !showShortcuts) return null
     const isToggle = target === 'shortcuts'
     const list = isToggle ? shortcuts : dictationShortcuts
-    const defaults = isToggle ? DEFAULT_SHORTCUTS : DEFAULT_DICTATION_SHORTCUTS
+    const other = isToggle ? dictationShortcuts : shortcuts
+    const moveDisabled = shortcutsDisabled || other.length >= MAX_SHORTCUTS
+    const MoveIcon = isToggle ? IconChevronDownOutlineRegular : IconChevronUpOutlineRegular
+    const defaults = shortcutDefaults(platform)[target]
     const descriptionId = isToggle ? shortcutsDescription : dictationDescription
     const recording = recordingTarget === target
     const needModifier = needModifierTarget === target
     const atLimit = list.length >= MAX_SHORTCUTS
     const isDefault = areDefaultShortcuts(list, defaults)
-    const saveState = isToggle ? saveShortcuts : saveDictation
     const hasDictation = list.includes(DICTATION_SHORTCUT)
     const resetLabel = t(isToggle ? 'resetShortcuts' : 'resetDictationShortcuts')
     return (
@@ -205,21 +206,32 @@ export function Settings({
         align="start"
         wrap="wide"
         title={t(isToggle ? 'shortcuts' : 'dictationShortcuts')}
-        description={t(isToggle ? 'shortcutsHint' : 'dictationShortcutsHint')}
+        description={isToggle ? t('shortcutsHint') : <>
+          {t('dictationShortcutsHint')}{platform === 'darwin' && <> {t('dictationPermission')}</>}
+        </>}
         descriptionId={descriptionId}
-        feedback={feedbackOf(!baseDisabled, saveState.pending !== undefined, saveState.failed)}
+        feedback={feedbackOf(!baseDisabled && saveTarget === target, shortcutsSaving, save.failed)}
         extraCopy={(
           <>
             <div className="dsh-di-chips" data-shortcut-group={isToggle ? 'toggle' : 'dictation'} aria-describedby={descriptionId}>
               {list.length === 0 && <span className={KNOBS_PREVIEW_CLASS}>{t(isToggle ? 'shortcutsEmpty' : 'dictationShortcutsEmpty')}</span>}
               {list.map(spec => {
-                const caps = shortcutKeycaps(spec)
+                const caps = shortcutKeycaps(spec, platform)
                 const textLabel = caps === 'dictation' ? t('dictationKey') : caps.join('')
+                const moveLabel = t(isToggle ? 'moveToDictation' : 'moveToToggle', { shortcut: textLabel })
                 return (
                   <span key={spec} className="dsh-di-chip" data-shortcut={spec}>
                     {caps === 'dictation'
                       ? <><IconMicrophoneOutlineRegular size={13} /><span>{t('dictationKey')}</span></>
                       : <ShortcutKeys keys={caps} variant="tooltip" />}
+                    <button
+                      type="button"
+                      aria-label={moveLabel} title={moveLabel}
+                      disabled={moveDisabled}
+                      onClick={() => { if (!moveDisabled) void commitGroup(isToggle ? 'dictationShortcuts' : 'shortcuts', [...other, spec]) }}
+                    >
+                      <MoveIcon size={12} />
+                    </button>
                     <button
                       type="button"
                       className="dsh-di-chip-remove"
@@ -245,7 +257,7 @@ export function Settings({
               >
                 {recording ? t('recordingShortcut') : t('recordShortcut')}
               </Button>
-              {!isToggle && !hasDictation && (
+              {platform === 'darwin' && !isToggle && !hasDictation && (
                 <Button
                   variant="outline" size="sm"
                   icon={<IconMicrophoneOutlineRegular size={14} />}
@@ -256,7 +268,8 @@ export function Settings({
                 </Button>
               )}
             </div>
-            {needModifier && <p className={KNOBS_PREVIEW_CLASS} role="status">{t('shortcutNeedModifier')}</p>}
+            {recording && other.length > 0 && <p className={KNOBS_PREVIEW_CLASS}>{t('moveHint')}</p>}
+            {needModifier && <p className={KNOBS_PREVIEW_CLASS} role="status">{t('shortcutNeedModifier', modifierLabels(platform))}</p>}
           </>
         )}
         control={(
@@ -274,14 +287,14 @@ export function Settings({
   }
 
   return (
-    <KnobsPanel scope={PACKAGE} heading={t('heading')} styles={SHORTCUT_CSS} feedback={feedbackOf(baseDisabled)}>
-      <NativeStatusRow t={t} />
+    <KnobsPanel scope={PACKAGE} heading={t('heading')} styles={SHORTCUT_CSS} feedback={feedbackOf(!!platform && baseDisabled)}>
+      <NativeStatusRow t={t} status={native} />
       {renderShortcutRow('shortcuts')}
       {renderShortcutRow('dictationShortcuts')}
-      <SwitchRow title={t('autoDictate')} hint={t('autoDictateHint')} value={value?.autoDictate ?? false}
-        write={writeAutoDictate} disabled={baseDisabled} feedbackOf={feedbackOf} />
-      <SwitchRow title={t('compatInsert')} hint={t('compatInsertHint')} value={value?.compatInsert ?? true}
-        write={writeCompatInsert} disabled={baseDisabled} feedbackOf={feedbackOf} />
+      {platform && <SwitchRow title={t('autoDictate')} hint={t('autoDictateHint')} value={value?.autoDictate ?? false}
+        write={writeAutoDictate} disabled={baseDisabled} feedbackOf={feedbackOf} />}
+      {platform === 'darwin' && <SwitchRow title={t('compatInsert')} hint={t('compatInsertHint')} value={value?.compatInsert ?? true}
+        write={writeCompatInsert} disabled={baseDisabled} feedbackOf={feedbackOf} />}
     </KnobsPanel>
   )
 }

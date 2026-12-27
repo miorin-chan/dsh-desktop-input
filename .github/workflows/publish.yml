@@ -12,6 +12,85 @@ permissions:
 jobs:
   build:
     runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '11.28.5'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: native/windows/go.sum
+      - run: test "$(uname -m)" = arm64 && swiftc --version
+      - run: pnpm install --frozen-lockfile
+      - run: npm run check
+      - run: go test -race ./...
+        working-directory: native/windows
+      - run: npm run pack:all
+      - run: node scripts/platform.mjs --all --check
+      - name: Verify the consumer, native packages and offline archives
+        run: |
+          mkdir dist
+          cp bin/delivery-*/*.tgz dist/
+          node platforms/publish.mts --dry-run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: dist/*.tgz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: offline
+          path: release/*-offline.*
+          if-no-files-found: error
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '11.28.5'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: native/windows/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: offline
+          path: dist
+      - name: Start the packaged WebView2 panel and update hotkeys over the private pipe
+        shell: pwsh
+        run: |
+          Expand-Archive -Path 'dist/*-win32-x64-offline.zip' -DestinationPath smoke
+          $env:DSH_INPUT_EXE = (Resolve-Path 'smoke/desktop-input/node_modules/@miorin/dsh-desktop-input-win32-x64/bin/desktop-input.exe').Path
+          $env:DSH_INPUT_PANEL = (Resolve-Path 'smoke/desktop-input/bin/panel.js').Path
+          go -C native/windows test -count=1 -v ./...
+      - name: Load the Windows archive in isolated DSH profiles
+        shell: pwsh
+        run: |
+          $env:DSH_INPUT_TEST_BUNDLE = (Resolve-Path 'smoke/desktop-input').Path
+          node --test --test-name-pattern='desktop disable|Web profile loads' test/host.test.mts
+
+  linux:
+    needs: build
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -24,26 +103,37 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: test "$(uname -m)" = arm64 && swiftc --version
-      - run: pnpm install --frozen-lockfile
-      - run: npm run check
-      - run: node scripts/platform.mjs --pack
-      - name: Check both tarballs and the offline archive
-        run: |
-          mkdir dist
-          cp bin/delivery-*/*.tgz dist/
-          node platforms/publish.mts --dry-run
-      - uses: actions/upload-artifact@v7
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
         with:
-          name: packages
-          path: dist/*.tgz
-          if-no-files-found: error
+          name: offline
+          path: dist
+      - name: Install GTK, accessibility, recording and X11 test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-atspi-2.0 at-spi2-core \
+            gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
+            xvfb xauth openbox dbus-x11 libxcb1
+      - name: Verify the packaged GTK panel and controlled AT-SPI fields
+        env:
+          GDK_BACKEND: x11
+          GTK_MODULES: gail:atk-bridge
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          tar -xzf dist/*-linux-offline.tar.gz
+          /usr/bin/python3 -B -m unittest discover -s native/linux
+          dbus-run-session -- xvfb-run -a bash -ec '
+            openbox &
+            /usr/bin/python3 -B native/linux/probe.py x11 --extra
+            node platforms/smoke.mts desktop-input
+            DSH_INPUT_TEST_BUNDLE="$PWD/desktop-input" node --test --test-name-pattern="desktop disable|Web profile loads" test/host.test.mts
+          '
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, windows, linux]
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 30
     concurrency: publish-desktop-input
     permissions:
       contents: write
@@ -60,9 +150,9 @@ jobs:
         with:
           name: packages
           path: dist
-      - name: Publish the native dependency before its consumer
+      - name: Publish the native dependencies before their consumer
         run: node platforms/publish.mts
-      - name: Attach verified registry packages and offline directory
+      - name: Attach verified registry packages and offline archives
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -7,14 +7,14 @@ const capabilities = { accessibility: false, microphone: 'prompt', shortcuts: 'o
 const handshake = { type: 'ready', protocol: 1, backend: 'appkit', capabilities }
 const emitReady = `console.log(${JSON.stringify(JSON.stringify(handshake))});`
 
-function observe(t, executable, args, startupMs = 3000, services?, onReady?) {
+function observe(t, executable, args, startupMs = 3000, services?, onReady?, target = targets[0]) {
   const warnings = []
   const ready = []
   const states = []
   const stop = startHelper(executable, args, {
     info: (_, pid) => ready.push(pid),
     warn: (_, reason) => warnings.push(reason),
-  }, { target: targets[0], startupMs, shutdownMs: 150, services, onReady,
+  }, { target, startupMs, shutdownMs: 150, services, onReady,
     onCapabilities: value => states.push(value), onFailure: reason => states.push(reason) })
   t.after(stop)
   return { ready, warnings, stop, states }
@@ -68,6 +68,23 @@ test('capability changes update a ready process, invalid changes revoke readines
   await t.waitFor(() => assert.deepEqual(states, [capabilities, updated, 'protocol']))
   await stop()
   assert.equal(ready.length, 1)
+})
+
+test('a missing WebView2 runtime is distinct from an unsupported or private diagnostic', async t => {
+  const windows = targets.find(t => t.os === 'win32')
+  for (const [packet, expected] of [
+    [{ type: 'unavailable', reason: 'webview2' }, 'webview2'],
+    [{ type: 'unavailable', reason: 'display' }, 'display'],
+    [{ type: 'unavailable', reason: 'gtk' }, 'protocol'],
+    [{ type: 'unavailable', reason: 'webview2', details: 'private' }, 'protocol'],
+    [{ ...handshake, backend: 'webview2' }, capabilities],
+  ]) {
+    const script = `console.log(${JSON.stringify(JSON.stringify(packet))}); process.stdin.resume()`
+    const { states, stop, warnings } = observe(t, process.execPath, ['-e', script], 3000, undefined, undefined, windows)
+    await t.waitFor(() => assert.deepEqual(states, [expected]))
+    await stop()
+    assert.ok(!JSON.stringify(warnings).includes('private'))
+  }
 })
 
 test('a stalled helper that ignores EOF is reaped after the deadline', async t => {

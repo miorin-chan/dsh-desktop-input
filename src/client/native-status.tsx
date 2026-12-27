@@ -23,7 +23,7 @@ async function readStatus(signal: AbortSignal): Promise<Status> {
   return { state: 'unreachable' }
 }
 
-function useNativeStatus(): Status {
+export function useNativeStatus(): Status {
   const [status, setStatus] = useState<Status>({ state: 'checking' })
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -64,8 +64,18 @@ function useNativeStatus(): Status {
   return status
 }
 
-export function NativeStatusRow({ t }: PropsLocale<typeof NS>) {
-  const status = useNativeStatus()
+const platformNames = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' } as const
+
+function repair({ reason, platform }: Extract<NativeStatus, { state: 'failed' }>) {
+  switch (reason) {
+    case 'launch': case 'timeout': case 'stopped': return 'restart'
+    case 'python': case 'gtk': case 'webkitgtk': case 'webview2': return 'installRuntime'
+    case 'display': return platform === 'win32' ? 'openWindows' : 'openDesktop'
+    case 'missing': case 'mismatch': case 'invalid': case 'panel': case 'protocol': return 'reinstall'
+  }
+}
+
+export function NativeStatusRow({ t, status }: PropsLocale<typeof NS> & { status: Status }) {
   const row = (state: StateDotState, title: string, description?: ReactNode) => (
     <KnobRow role="status" aria-atomic="true" title={title} indicator={<StateDot state={state} />} description={description} />
   )
@@ -76,18 +86,20 @@ export function NativeStatusRow({ t }: PropsLocale<typeof NS>) {
     case 'unsupported': return row('idle', t('unsupported', { platform: status.platform, arch: status.arch }), t('desktopRequired'))
     case 'starting': return row('ongoing', t('starting'))
     case 'ready': {
-      const { accessibility, microphone, shortcuts } = status.capabilities
-      const limited = !accessibility || microphone === 'denied' || microphone === 'unavailable' || shortcuts === 'limited'
-      return row(limited ? 'warning' : 'done', t('ready'), <>
-        {t(accessibility ? 'accessGranted' : 'accessRequired')}<br />
-        {t(`microphone_${microphone}`)}<br />
-        {t(`shortcuts_${shortcuts}`)}
+      const { platform, capabilities: { accessibility, microphone, shortcuts, session } } = status
+      const limited = !accessibility || microphone === 'denied' || microphone === 'unavailable'
+        || shortcuts === 'limited' || shortcuts === 'unsupported'
+      const desktop = session === 'x11' ? 'Linux · X11' : session === 'wayland' ? 'Linux · Wayland' : platformNames[platform]
+      return row(limited ? 'warning' : 'done', `${t('ready')} · ${desktop}`, <>
+        {t(accessibility ? `access_${platform}` : `noAccess_${platform}`)}<br />
+        {t(microphone === 'unavailable' && platform === 'linux' ? 'linuxAudio' : `microphone_${microphone}`)}<br />
+        {t(shortcuts === 'unsupported' && session === 'x11' ? 'x11Shortcuts' : `shortcuts_${shortcuts}`)}<br />
+        {t(`entry_${platform}`)}
       </>)
     }
     case 'failed': {
-      const retry = status.reason === 'launch' || status.reason === 'timeout' || status.reason === 'stopped'
       return row('error', t(`failure_${status.reason}`), <>
-        {t(retry ? 'restart' : 'reinstall')}<br />
+        {t(repair(status))}<br />
         {t('expected', { component: `${status.package}@${status.version}` })}
       </>)
     }

@@ -10,3 +10,5 @@ minimumReleaseAgeExclude:
 # A checkout builds the matching package locally. Consumers use the exact registry version.
 overrides:
   '@miorin/dsh-desktop-input-darwin-arm64': 'link:bin/darwin-arm64'
+  '@miorin/dsh-desktop-input-win32-x64': 'link:bin/win32-x64'
+  '@miorin/dsh-desktop-input-linux': 'link:bin/linux'

@@ -9,6 +9,8 @@
 /platforms/targets.mjs
 /scripts/sync-types.mjs
 *.tgz
+__pycache__/
+/native/windows/*.exe
 
 # Uncommitted local instruction overrides
 /AGENTS.local.md

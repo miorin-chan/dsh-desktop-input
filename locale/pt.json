@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Entrada de texto na mesa",
-    "description": "Pressione ⌃⌥Espaço para abrir o editor flutuante e inserir texto em apps compatíveis do Mac com permissão de Acessibilidade. O envio de áudio ao provedor de ditado na nuvem ou de texto a um modelo pelo plug-in de revisão pode gerar cobranças."
+    "description": "Abra o editor flutuante pelo ícone e insira texto em apps compatíveis (o Windows exige WebView2 e o Linux, WebKitGTK). O envio de áudio ao provedor de ditado na nuvem ou de texto a um modelo pelo plug-in de revisão pode gerar cobranças."
   }
 }

@@ -7,8 +7,8 @@ The published artifacts bundle third-party code from these packages:
 
 | Package | Version | License | Bundled in | Source |
 | --- | --- | --- | --- | --- |
-| `@deepseek-ai/cosmokit` | `1.10.2-alpha.3` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/cosmokit> |
-| `@deepseek-ai/schemastery` | `3.20.2-alpha.3` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/schemastery> |
+| `@deepseek-ai/cosmokit` | `1.11.0` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/cosmokit> |
+| `@deepseek-ai/schemastery` | `3.21.0` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/schemastery> |
 | `react` | `19.3.1` | MIT | `bin/panel.js` | <https://github.com/react/react/tree/main/packages/react> |
 | `react-dom` | `19.3.1` | MIT | `bin/panel.js` | <https://github.com/react/react/tree/main/packages/react-dom> |
 | `scheduler` | `0.28.0` | MIT | `bin/panel.js` | <https://github.com/react/react/tree/main/packages/scheduler> |
@@ -105,3 +105,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 <!-- END BUNDLED NOTICES -->
+
+## Windows helper
+
+The Windows package `@miorin/dsh-desktop-input-win32-x64` includes its own `THIRD-PARTY-NOTICES.md`
+with the licenses for go-webview2, its WebView2 loader and Go's Windows system bindings.

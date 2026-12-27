@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Desktop-Eingabe",
-    "description": "Öffnen Sie mit ⌃⌥Leertaste den schwebenden Editor und fügen Sie Text mit Zugriff auf die Bedienungshilfen in unterstützte Mac-Apps ein. Cloud-Diktate an den Anbieter und Textanfragen des Korrektur-Plugins an ein Modell können Kosten verursachen."
+    "description": "Öffnen Sie das Eingabefenster über das Symbol und fügen Sie Text in unterstützte Apps ein (Windows benötigt WebView2, Linux WebKitGTK). Cloud-Diktate an den Anbieter und Textanfragen des Korrektur-Plugins an ein Modell können Kosten verursachen."
   }
 }
