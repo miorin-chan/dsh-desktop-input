@@ -8,8 +8,15 @@ import { targets } from './targets.mts'
 const registry = 'https://registry.npmjs.org/'
 const repo = 'miorin-chan/dsh-desktop-input'
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const packages = [...targets.map(t => t.package), pkg.name as string]
-const dry = process.argv.includes('--dry-run')
+const args = process.argv.slice(2)
+const dry = args.includes('--dry-run')
+const requested = new Set(args.filter(arg => arg !== '--dry-run'))
+for (const id of requested) {
+  if (!targets.some(t => t.id === id)) throw Error(`Unknown native target: ${id}`)
+}
+// Onboarding another platform must not replace the other packages' trust settings.
+const packages = requested.size ? targets.filter(t => requested.has(t.id)).map(t => t.package)
+  : [...targets.map(t => t.package), pkg.name as string]
 if (!dry && !process.stdin.isTTY) throw Error('Run in a foreground terminal for npm 2FA')
 
 function npm(args: string[], cwd?: string) {
