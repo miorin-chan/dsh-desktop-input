@@ -7,7 +7,7 @@ import {
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import {
-  KnobRow, KnobsPanel, KNOBS_PREVIEW_CLASS, KNOBS_RESET_BUTTON_CLASS,
+  KnobRow, KnobsPanel, KNOBS_PREVIEW_CLASS, knobResetButtonProps,
   knobsFeedbackKey, knobsFeedbackTone, knobsScopeSelector, useKnobField, useKnobSave,
   type KnobsSourceStatus,
 } from '@miorin/dsh-plugin-knobs-ui'
@@ -213,7 +213,6 @@ function SettingsPage({
     const atLimit = list.length >= MAX_SHORTCUTS
     const isDefault = areDefaultShortcuts(list, defaults)
     const hasDictation = list.includes(DICTATION_SHORTCUT)
-    const resetLabel = t(isToggle ? 'resetShortcuts' : 'resetDictationShortcuts')
     return (
       <KnobRow
         align="start"
@@ -287,13 +286,11 @@ function SettingsPage({
         )}
         control={(
           <Button
-            variant="outline" size="sm" className={KNOBS_RESET_BUTTON_CLASS}
-            aria-label={resetLabel} title={resetLabel}
+            {...knobResetButtonProps(t(isToggle ? 'resetShortcuts' : 'resetDictationShortcuts'))}
+            icon={<IconRefreshOutlineRegular />}
             disabled={shortcutsDisabled || isDefault}
             onClick={() => { if (!shortcutsDisabled && !isDefault) void commitGroup(target, [...defaults]) }}
-          >
-            <IconRefreshOutlineRegular size={14} />
-          </Button>
+          />
         )}
       />
     )
