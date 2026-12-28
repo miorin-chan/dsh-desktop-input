@@ -2,6 +2,7 @@
   "version": 1,
   "owner": "@miorin/dsh-desktop-input",
   "flags": {
+    "platforms": ["macos", "windows", "linux"],
     "workflowImpact": {
       "en": "On a Mac, once you grant Accessibility permission, this plugin takes over the Dictation key (F5) in every app for its own recording, so the key no longer starts Apple Dictation. You can change the recording shortcut in the plugin details.",
       "zh": "在 Mac 上授予辅助功能权限后，苹果听写键（F5）在所有应用中都改由本插件用来录音，不再启动苹果听写。可在插件详情中更换录音快捷键。",
