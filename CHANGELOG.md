@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 — 2026-12-28
+
+Atlas now lists macOS, Windows and Linux and explains how the default shortcut affects Apple Dictation.
+On a Mac, granting Accessibility permission lets Desktop input take over the Dictation key (F5) across apps.
+You can change the recording shortcut in the plugin settings, where reset buttons now use icons with tooltips.
+All three native components remain at 0.1.0.
+
 ## 0.1.1
 
 Desktop input now includes a Windows x64 tray editor and a Linux x64/arm64 editor for X11 and Wayland.

@@ -7,6 +7,7 @@ minimumReleaseAgeExclude:
   - '@miorin/cs-ai-acronyms@0.1.0'
   - '@miorin/dsh-voice-dictation@0.2.2'
   - '@miorin/text-morphisms@0.1.0'
+  - '@miorin/dsh-plugin-knobs-ui@0.1.5'
 # A checkout builds the matching package locally. Consumers use the exact registry version.
 overrides:
   '@miorin/dsh-desktop-input-darwin-arm64': 'link:bin/darwin-arm64'

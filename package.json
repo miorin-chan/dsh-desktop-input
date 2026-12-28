@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-desktop-input",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "description": "Type, dictate and review text in a floating editor, then insert it into a supported desktop app.",
   "type": "module",
@@ -90,7 +90,7 @@
     "@deepseek-ai/schemastery": "3.21.0",
     "@miorin/cs-ai-acronyms": "0.1.0",
     "@miorin/dsh-http-bridge": "0.1.0",
-    "@miorin/dsh-plugin-knobs-ui": "link:../../packages/dsh-plugin-knobs-ui",
+    "@miorin/dsh-plugin-knobs-ui": "0.1.5",
     "@miorin/dsh-plugin-test-kit": "0.1.1",
     "@miorin/dsh-voice-dictation": "0.2.2",
     "@miorin/text-morphisms": "0.1.0",
