@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "text": {
+    "en": "Enter in the floating window inserts the text into the original app, replacing any selection. Cloud dictation sends audio to the provider.",
+    "zh": "在桌面浮窗里按回车会把定稿插入原应用，替换已选文字。使用云端听写时，录音会发给服务商。",
+    "ja": "フローティングウィンドウで Enter を押すと元のアプリに挿入し、選択範囲を置き換えます。クラウド音声入力は録音をサービス提供者に送信します。",
+    "de": "Die Eingabetaste im schwebenden Fenster fügt den Text in die ursprüngliche App ein und ersetzt die Auswahl. Cloud-Diktat sendet Audio an den Anbieter.",
+    "es": "Intro en la ventana flotante inserta el texto en la aplicación original y sustituye la selección. El dictado en la nube envía el audio al proveedor.",
+    "fr": "Entrée dans la fenêtre flottante insère le texte dans l’application d’origine et remplace la sélection. La dictée en ligne transmet l’audio au fournisseur.",
+    "pt": "Enter na janela flutuante insere o texto no aplicativo original e substitui a seleção. O ditado em nuvem envia o áudio ao provedor.",
+    "ru": "Enter в плавающем окне вставляет текст в исходное приложение, заменяя выделение. Облачная диктовка отправляет запись провайдеру."
+  }
+}
