@@ -26,6 +26,7 @@
     "bin/panel.js",
     "docs/assets",
     "cordis.patch.yml",
+    "atlas/settings.json",
     "locale/*.json",
     "icon.svg",
     "THIRD-PARTY-NOTICES.md",

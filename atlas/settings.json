@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "owner": "@miorin/dsh-desktop-input",
+  "flags": {
+    "workflowImpact": {
+      "en": "On a Mac, once you grant Accessibility permission, this plugin takes over the Dictation key (F5) in every app for its own recording, so the key no longer starts Apple Dictation. You can change the recording shortcut in the plugin details.",
+      "zh": "在 Mac 上授予辅助功能权限后，苹果听写键（F5）在所有应用中都改由本插件用来录音，不再启动苹果听写。可在插件详情中更换录音快捷键。",
+      "ja": "Mac でアクセシビリティの許可を与えると、音声入力キー（F5）はどのアプリでもこのプラグインの録音に使われ、Apple の音声入力は始まらなくなります。録音のショートカットはプラグインの詳細で変更できます。",
+      "de": "Auf dem Mac nutzt dieses Plugin nach Erteilung der Bedienungshilfen-Berechtigung die Diktiertaste (F5) in allen Apps für die eigene Aufnahme. Sie startet dann nicht mehr Apples Diktierfunktion. Das Tastenkürzel für die Aufnahme lässt sich in den Plugin-Details ändern.",
+      "es": "En un Mac, al conceder el permiso de Accesibilidad, este complemento usa la tecla Dictado (F5) para su propia grabación en todas las aplicaciones, y esta deja de iniciar el Dictado de Apple. Puede cambiar el atajo de grabación en los detalles del complemento.",
+      "fr": "Sur Mac, une fois l’autorisation d’accessibilité accordée, ce plugin utilise la touche Dictée (F5) pour son propre enregistrement dans toutes les apps. Elle ne lance plus la Dictée d’Apple. Vous pouvez changer le raccourci d’enregistrement dans les détails du plugin.",
+      "pt": "No Mac, depois que você concede a permissão de Acessibilidade, este plug-in usa a tecla Ditado (F5) para a própria gravação em todos os apps, e ela deixa de iniciar o Ditado da Apple. Você pode mudar o atalho de gravação nos detalhes do plug-in.",
+      "ru": "На Mac после выдачи разрешения «Универсальный доступ» плагин во всех приложениях использует клавишу диктовки (F5) для своей записи, и она больше не запускает диктовку Apple. Сочетание для записи можно изменить в сведениях о плагине."
+    }
+  },
+  "items": [
+    {
+      "id": "detail",
+      "control": "detail",
+      "group": "@miorin/dsh-atlas-profile#voice",
+      "title": {
+        "de": "Desktop-Eingabe",
+        "en": "Desktop input",
+        "es": "Entrada de texto en el escritorio",
+        "fr": "Saisie sur le bureau",
+        "ja": "デスクトップ入力",
+        "pt": "Entrada de texto na mesa",
+        "ru": "Ввод текста на рабочем столе",
+        "zh": "桌面输入"
+      }
+    }
+  ]
+}
