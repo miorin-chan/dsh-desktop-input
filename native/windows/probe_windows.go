@@ -124,12 +124,12 @@ func (f windowsFixture) observe() (observation, error) {
 	return result, err
 }
 
-func run() error {
+func run(fixtureArg string) error {
 	path, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(path, "--fixture")
+	cmd := exec.Command(path, fixtureArg)
 	cmd.Stderr = os.Stderr
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -162,16 +162,35 @@ func run() error {
 			active, _, _ = foreground.Call()
 		}
 	}
-	return exercise(f, os.Stdout)
+	fmt.Println(editClass(f.first))
+	if err := exercise(f, os.Stdout); err != nil || fixtureArg != "--rich-fixture" {
+		return err
+	}
+	if err := f.reset(selection{3, 5}); err != nil {
+		return err
+	}
+	t, problem := bindEdit(f)
+	if problem != "" {
+		return errors.New(problem)
+	}
+	result := t.insert("一\n二")
+	got, err := f.observe()
+	if err != nil || result != "inserted" || got != (observation{"甲🙂一\r\n二乙", seed, selection{6, 6}, 1, 0}) {
+		return fmt.Errorf("multiline: result=%s writes=%d sendKeys=%d", result, got.writes, got.sendKeys)
+	}
+	fmt.Println("PASS multiline writes=1 sendKeys=0")
+	return nil
 }
 
 func main() {
 	var err error
 	switch {
-	case len(os.Args) == 2 && os.Args[1] == "--fixture":
-		err = serve()
+	case len(os.Args) == 2 && (os.Args[1] == "--fixture" || os.Args[1] == "--rich-fixture"):
+		err = serve(os.Args[1] == "--rich-fixture")
 	case len(os.Args) == 2 && os.Args[1] == "--probe":
-		err = run()
+		if err = run("--fixture"); err == nil {
+			err = run("--rich-fixture")
+		}
 	case len(os.Args) == 2 && filepath.IsAbs(os.Args[1]):
 		if !desktop(os.Args[1]) {
 			os.Exit(1)

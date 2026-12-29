@@ -7,6 +7,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // Private test commands carry no pointers across process boundaries.
@@ -76,9 +78,18 @@ func watch(field uintptr) error {
 	return nil
 }
 
-func serve() error {
+func serve(rich bool) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	class := "EDIT"
+	style := uintptr(0x50800080) // child, visible, border, auto horizontal scroll
+	if rich {
+		if err := windows.NewLazySystemDLL("msftedit.dll").Load(); err != nil {
+			return err
+		}
+		class = "RICHEDIT50W"
+		style |= 4 // ES_MULTILINE
+	}
 	// Bound the lifetime even if the controller exits while this window is up.
 	time.AfterFunc(15*time.Second, func() { os.Exit(1) })
 	window, err := create("STATIC", "DSH Desktop Input · Windows probe", 0x00c80000, 0, 80) // caption and system menu
@@ -88,7 +99,7 @@ func serve() error {
 	defer user32.NewProc("DestroyWindow").Call(window)
 	var fields [2]uintptr
 	for i := range fields {
-		field, err := create("EDIT", seed, 0x50800080, window, uintptr(10+i*40)) // child, visible, border, auto horizontal scroll
+		field, err := create(class, seed, style, window, uintptr(10+i*40))
 		if err != nil {
 			return err
 		}

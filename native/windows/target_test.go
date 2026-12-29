@@ -16,7 +16,10 @@ func TestEditEligibility(t *testing.T) {
 		{"Edit", normal | 0x20, "protected"}, {"Edit", normal | 0x800, "unsupported"},
 		{"Edit", normal | 0x8, "unsupported"}, {"Edit", normal | 0x10, "unsupported"},
 		{"Edit", normal | 0x400, "unsupported"}, {"Edit", normal | 0x2000, "unsupported"},
-		{"Edit", 0, "unsupported"}, {"RichEdit50W", normal, "unsupported"},
+		{"Edit", 0, "unsupported"}, {"RichEdit50W", normal, ""},
+		{"RichEdit20W", normal | 0x800, "unsupported"},
+		{"RichEditD2DPT", normal | 0x20, "protected"},
+		{"RichEdit20A", normal, "unsupported"}, {"CustomEdit", normal, "unsupported"},
 	} {
 		if got := editProblem(tc.class, tc.style); got != tc.want {
 			t.Fatalf("%s style %#x: got %q, want %q", tc.class, tc.style, got, tc.want)

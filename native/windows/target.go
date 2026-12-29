@@ -25,6 +25,7 @@ type editSnapshot struct {
 	editIdentity
 	selection
 	length, limit int
+	rich          bool
 	multiline     bool
 	modified      bool
 }
@@ -93,10 +94,20 @@ func (t *editTarget) confirm(text string) error {
 	}
 	// EM_REPLACESEL has no success value. Require the expected length and
 	// collapsed caret in the same control. Failure must never trigger a retry.
+	length := t.length - (t.end - t.start) + len(units)
 	end := t.start + len(units)
+	if t.rich {
+		// Rich Edit 2+ counts CRLF as one paragraph mark in EM_GETSEL
+		// but as two UTF-16 units in WM_GETTEXTLENGTH.
+		for _, unit := range units {
+			if unit == '\r' {
+				end--
+			}
+		}
+	}
 	after, problem := t.source.snapshot()
-	if problem != "" || after.editIdentity != t.editIdentity || after.multiline != t.multiline ||
-		after.length != t.length-t.end+end || after.selection != (selection{end, end}) {
+	if problem != "" || after.editIdentity != t.editIdentity || after.rich != t.rich || after.multiline != t.multiline ||
+		after.length != length || after.selection != (selection{end, end}) {
 		return errUncertain
 	}
 	return nil
@@ -137,7 +148,9 @@ func editProblem(class string, style uintptr) string {
 		// ES_UPPERCASE | ES_LOWERCASE | ES_OEMCONVERT | ES_NUMBER.
 		transforms = 0x8 | 0x10 | 0x400 | 0x2000
 	)
-	if !strings.EqualFold(class, "Edit") {
+	switch strings.ToLower(class) {
+	case "edit", "richedit20w", "richedit50w", "richeditd2d", "richeditd2dpt":
+	default:
 		return "unsupported"
 	}
 	if style&esPassword != 0 {

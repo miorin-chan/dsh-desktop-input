@@ -130,7 +130,8 @@ func (win32Edit) snapshot() (editSnapshot, string) {
 		return editSnapshot{}, "unsupported"
 	}
 	style, _, _ := editWindowLong.Call(field, ^uintptr(15)) // GWL_STYLE = -16
-	if problem := editProblem(editClass(field), style); problem != "" {
+	fieldClass := editClass(field)
+	if problem := editProblem(fieldClass, style); problem != "" {
 		return editSnapshot{}, problem
 	}
 	for _, check := range []*syscall.LazyProc{editUnicode, editVisible, editEnabled} {
@@ -166,6 +167,7 @@ func (win32Edit) snapshot() (editSnapshot, string) {
 	}
 	return editSnapshot{
 		editIdentity: owner, selection: selection{int(start), int(end)},
+		rich:   !strings.EqualFold(fieldClass, "Edit"),
 		length: int(length), limit: int(limit), multiline: style&esMultiline != 0, modified: modified != 0,
 	}, ""
 }
