@@ -67,7 +67,7 @@
     "pack:platform": "pnpm run build && node scripts/platform.mjs --pack",
     "pack:all": "pnpm run build:tools && node scripts/build.mjs && node scripts/platform.mjs --all && node scripts/platform.mjs --all --pack",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "pnpm run build && pnpm run test:unit --",
+    "test": "pnpm run build && pnpm run test:unit",
     "test:unit": "node --test",
     "check": "pnpm run build:tools && pnpm run typecheck && node scripts/build.mjs --check && node scripts/platform.mjs --check && node scripts/sync-types.mjs --check && pnpm run test:unit"
   },
