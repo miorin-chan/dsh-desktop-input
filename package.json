@@ -61,15 +61,15 @@
     }
   },
   "scripts": {
-    "build": "npm run build:tools && node scripts/build.mjs && node scripts/platform.mjs",
+    "build": "pnpm run build:tools && node scripts/build.mjs && node scripts/platform.mjs",
     "build:tools": "tsc -p tsconfig.tools.json",
-    "prepare": "npm run build 1>&2",
-    "pack:platform": "npm run build && node scripts/platform.mjs --pack",
-    "pack:all": "npm run build:tools && node scripts/build.mjs && node scripts/platform.mjs --all && node scripts/platform.mjs --all --pack",
+    "prepare": "pnpm run build 1>&2",
+    "pack:platform": "pnpm run build && node scripts/platform.mjs --pack",
+    "pack:all": "pnpm run build:tools && node scripts/build.mjs && node scripts/platform.mjs --all && node scripts/platform.mjs --all --pack",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "npm run build && npm run test:unit --",
+    "test": "pnpm run build && pnpm run test:unit --",
     "test:unit": "node --test",
-    "check": "npm run build:tools && npm run typecheck && node scripts/build.mjs --check && node scripts/platform.mjs --check && node scripts/sync-types.mjs --check && npm run test:unit"
+    "check": "pnpm run build:tools && pnpm run typecheck && node scripts/build.mjs --check && node scripts/platform.mjs --check && node scripts/sync-types.mjs --check && pnpm run test:unit"
   },
   "optionalDependencies": {
     "@miorin/dsh-desktop-input-darwin-arm64": "0.1.0",
