@@ -119,7 +119,8 @@ async function stage(packages: Awaited<ReturnType<typeof buildPlatform>>[]) {
     await cp(join(root, file), join(main, file), { recursive: true })
   }
   for (const cwd of [main, ...packages.map(p => p.output)]) {
-    const args = ['pack', '--ignore-scripts', '--pack-destination', delivery]
+    // Both staged manifests omit scripts. pnpm pack rejects npm's --ignore-scripts flag.
+    const args = ['pack', '--pack-destination', delivery]
     const cli = process.env.npm_execpath
     if (cli) execFileSync(process.execPath, [cli, ...args], { cwd, stdio: 'inherit' })
     else execFileSync('npm', args, { cwd, stdio: 'inherit' })
