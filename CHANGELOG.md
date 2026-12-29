@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3 — 2026-12-28
+
+Expose the native `enabled` switch and search keywords under **Writing and dictation** in `atlas/settings.json`.
+All three native components remain at 0.1.0.
+
 ## 0.1.2 — 2026-12-28
 
 Atlas now lists macOS, Windows and Linux and explains how the default shortcut affects Apple Dictation.
