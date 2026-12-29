@@ -266,60 +266,81 @@ func (t *automationTarget) confirm(client *comObject, original *automationField,
 	if current == nil {
 		return "changed"
 	}
-	defer current.release()
+	defer func() { current.release() }()
 	_, created := editProcess(t.fieldPID)
-	if created != t.fieldCreated || !t.ownsWindow() || !original.sameElement(client, current) || !original.sameSelection(current) {
+	if created != t.fieldCreated || !t.ownsWindow() || !original.matches(client, current.element) || original.compareSelection(current) != 1 {
 		return "changed"
 	}
-	// Target only the original focused HWND, never the global input queue.
-	// WM_CHAR accepts UTF-16, including surrogate pairs. Never send controls.
-	for i, u := range units[:len(units)-1] {
+	// A browser can keep the same HWND when script moves focus on input.
+	// Wait for each edit in the original UIA element before posting more.
+	post := func(u uint16) bool {
 		if !t.focused() {
-			if i == 0 {
-				return "changed"
-			}
-			return "uncertain"
+			return false
 		}
-		if ok, _, _ := postWindow.Call(t.field, 0x0102, uintptr(u), 1); ok == 0 {
-			return "uncertain"
-		}
+		ok, _, _ := postWindow.Call(t.field, 0x0102, uintptr(u), 1)
+		return ok != 0
 	}
-	deadline = time.Now().Add(600 * time.Millisecond)
-	for t.focused() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+	observe := func(final bool) characterProgress {
+		if !t.focused() {
+			return interrupted
+		}
 		f, _ := focusedField(client, t.fieldPID)
 		if f == nil {
-			continue
+			return interrupted
 		}
-		same := original.sameElement(client, f)
-		ok := same && !current.sameSelection(f) && f.endsWith(units, utf8.RuneCountInString(text))
-		f.release()
-		if !same {
-			break
+		if !original.matches(client, f.element) {
+			f.release()
+			return interrupted
 		}
-		if ok && t.focused() {
-			return "inserted"
+		switch current.compareSelection(f) {
+		case 1:
+			f.release()
+			return awaitingCaret
+		case 0:
+			current.release()
+			current = f
+		default:
+			f.release()
+			return interrupted
 		}
+		if !f.collapsed() || (final && !f.endsWith(units, utf8.RuneCountInString(text))) || !t.focused() {
+			return interrupted
+		}
+		// Focus may have changed while UIA was resolving the selection.
+		focused := client.object(8) // GetFocusedElement
+		if focused == nil {
+			return interrupted
+		}
+		defer focused.release()
+		if !original.matches(client, focused) {
+			return interrupted
+		}
+		return advanced
+	}
+	if sendCharacters(text, post, observe) {
+		return "inserted"
 	}
 	return "uncertain"
 }
 
-func (f *automationField) sameElement(client *comObject, other *automationField) bool {
-	return client.number(3, uintptr(unsafe.Pointer(f.element)), uintptr(unsafe.Pointer(other.element))) == 1
+func (f *automationField) matches(client, element *comObject) bool {
+	return client.number(3, uintptr(unsafe.Pointer(f.element)), uintptr(unsafe.Pointer(element))) == 1
 }
 
-func (f *automationField) sameSelection(other *automationField) bool {
-	return f.selected.number(4, uintptr(unsafe.Pointer(other.selected))) == 1 // Compare
+func (f *automationField) compareSelection(other *automationField) int32 {
+	return f.selected.number(4, uintptr(unsafe.Pointer(other.selected))) // Compare
+}
+
+func (f *automationField) collapsed() bool {
+	return f.selected.number(5, 0, uintptr(unsafe.Pointer(f.selected)), 1) == 0
 }
 
 // Match only the submitted passage immediately before a collapsed caret.
 // FindText runs in the provider without returning surrounding text.
 func (f *automationField) endsWith(units []uint16, chars int) bool {
 	r := f.selected
-	if r.number(5, 0, uintptr(unsafe.Pointer(r)), 1) != 0 {
-		return false
-	}
-	if r.number(14, 0, 0, uintptr(-chars)) != -int32(chars) {
+	moved := r.number(14, 0, 0, uintptr(-chars))
+	if moved >= 0 || moved < -int32(chars) {
 		return false
 	}
 	b, _, _ := allocBSTR.Call(uintptr(unsafe.Pointer(&units[0])))
@@ -332,8 +353,13 @@ func (f *automationField) endsWith(units []uint16, chars int) bool {
 		return false
 	}
 	defer match.release()
+	// A provider can count a combining sequence as one character. Match the
+	// end directly when moving by rune count includes extra leading text.
+	if r.number(5, 1, uintptr(unsafe.Pointer(match)), 1) == 0 {
+		return true
+	}
 	// At the end of a contenteditable Chromium places the caret after
 	// the final text node, while FindText ends inside that node. The
 	// search range is already bounded by the caret and the draft length.
-	return r.number(5, 0, uintptr(unsafe.Pointer(match)), 0) == 0
+	return moved == -int32(chars) && r.number(5, 0, uintptr(unsafe.Pointer(match)), 0) == 0
 }

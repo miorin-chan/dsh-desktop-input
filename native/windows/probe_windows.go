@@ -179,6 +179,21 @@ func run(fixtureArg string) error {
 		return fmt.Errorf("multiline: result=%s writes=%d sendKeys=%d", result, got.writes, got.sendKeys)
 	}
 	fmt.Println("PASS multiline writes=1 sendKeys=0")
+	// Replace the whole inserted paragraph pair in the same Rich Edit. The
+	// selected CRLF occupies one position but two WM_GETTEXT units.
+	if _, err := f.send(f.first, emSetSel, 3, 6); err != nil {
+		return err
+	}
+	t, problem = bindEdit(f)
+	if problem != "" {
+		return errors.New(problem)
+	}
+	result = t.insert("新")
+	got, err = f.observe()
+	if err != nil || result != "inserted" || got != (observation{"甲🙂新乙", seed, selection{4, 4}, 2, 0}) {
+		return fmt.Errorf("cross-paragraph: result=%s writes=%d sendKeys=%d", result, got.writes, got.sendKeys)
+	}
+	fmt.Println("PASS cross-paragraph cumulativeWrites=2 sendKeys=0")
 	return nil
 }
 

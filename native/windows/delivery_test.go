@@ -82,3 +82,45 @@ func TestUncertainWrite(t *testing.T) {
 		t.Fatal("uncertain write must consume the confirmation")
 	}
 }
+
+func TestStopAtFocusChange(t *testing.T) {
+	var posted []uint16
+	post := func(u uint16) bool {
+		posted = append(posted, u)
+		return true
+	}
+	checks := 0
+	ok := sendCharacters("你好吗", post, func(final bool) characterProgress {
+		checks++
+		if final || len(posted) != 1 {
+			t.Fatal("queued another character before the first edit was confirmed")
+		}
+		if checks == 1 {
+			return awaitingCaret
+		}
+		return interrupted
+	})
+	if ok || checks != 2 || len(posted) != 1 || posted[0] != '你' {
+		t.Fatal("focus change must stop delivery without retrying the first character")
+	}
+}
+
+func TestConfirmCompleteUnicodeCharacters(t *testing.T) {
+	const text = "🌏e\u0301"
+	var posted []uint16
+	post := func(u uint16) bool {
+		posted = append(posted, u)
+		return true
+	}
+	checks := 0
+	ok := sendCharacters(text, post, func(final bool) characterProgress {
+		checks++
+		if len(posted) != checks+1 || final != (checks == 3) {
+			t.Fatal("split a surrogate pair or missed the final full-text check")
+		}
+		return advanced
+	})
+	if !ok || checks != 3 || string(utf16.Decode(posted)) != text {
+		t.Fatal("changed the submitted Unicode text")
+	}
+}

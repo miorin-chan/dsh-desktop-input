@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestEditEligibility(t *testing.T) {
@@ -92,6 +93,35 @@ func TestEditInvalidSelection(t *testing.T) {
 		m.reset(sel)
 		if got, problem := bindEdit(m); got != nil || problem != "unsupported" {
 			t.Fatalf("accepted invalid selection: %+v", sel)
+		}
+	}
+}
+
+// Rich Edit stores each CRLF as a single paragraph mark, including when
+// replacing a selection containing existing paragraph marks at the limit.
+type paragraphEdit struct{ memory }
+
+func (e *paragraphEdit) replace(s editSnapshot, text []uint16) error {
+	if string(utf16.Decode(text)) != "一\r\n🙂" {
+		return errManual
+	}
+	return e.memory.replace(s, utf16.Encode([]rune("一\r🙂")))
+}
+
+func TestRichEditSelectionAcrossParagraphs(t *testing.T) {
+	for _, limit := range []int{5, 6} {
+		e := &paragraphEdit{}
+		e.reset(selection{1, 4})
+		e.first = "甲\r旧\r乙"
+		e.focus.rich, e.focus.multiline = true, true
+		e.focus.length, e.focus.limit = 5, limit
+		result := mustBindEdit(t, e).insert("一\n🙂")
+		if limit == 5 {
+			if result != "manual" || e.writes != 0 {
+				t.Fatal("over-limit replacement reached Rich Edit")
+			}
+		} else if result != "inserted" || e.first != "甲一\r🙂乙" || e.caret != (selection{5, 5}) || e.writes != 1 {
+			t.Fatalf("cross-paragraph replacement at limit: %s, caret=%v, writes=%d", result, e.caret, e.writes)
 		}
 	}
 }

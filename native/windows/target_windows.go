@@ -156,6 +156,30 @@ func foregroundEditor() (editIdentity, string) {
 	return owner, ""
 }
 
+// WM_GETTEXTLENGTH expands Rich Edit paragraph marks into CRLF. Use the
+// last line's start and length to get the document end in EM_GETSEL units.
+// This also works with soft wrapping and requires no cross-process buffers.
+func richEditLength(field, expanded uintptr) (uintptr, bool) {
+	const (
+		emGetLineCount = 0x00BA
+		emLineIndex    = 0x00BB
+		emLineLength   = 0x00C1
+	)
+	lines, ok := editMessage(field, emGetLineCount, 0, 0)
+	if !ok || lines == 0 || lines > expanded+1 {
+		return 0, false
+	}
+	start, ok := editMessage(field, emLineIndex, lines-1, 0)
+	if !ok || start > expanded {
+		return 0, false
+	}
+	last, ok := editMessage(field, emLineLength, start, 0)
+	if !ok || last > expanded-start || expanded-(start+last) >= lines {
+		return 0, false
+	}
+	return start + last, true
+}
+
 func (win32Edit) snapshot() (editSnapshot, string) {
 	const (
 		wmGetTextLength   = 0x000E
@@ -201,6 +225,13 @@ func (win32Edit) snapshot() (editSnapshot, string) {
 	if !ok || length > 0x7fffffff {
 		return editSnapshot{}, "unsupported"
 	}
+	rich := !strings.EqualFold(fieldClass, "Edit")
+	if rich && style&esMultiline != 0 {
+		length, ok = richEditLength(field, length)
+		if !ok {
+			return editSnapshot{}, "unsupported"
+		}
+	}
 	// The packed EM_GETSEL result loses offsets above 65535. Use the two
 	// 32-bit output arguments and make missing or partial answers fail closed.
 	start, end := ^uint32(0), ^uint32(0)
@@ -210,7 +241,7 @@ func (win32Edit) snapshot() (editSnapshot, string) {
 	}
 	return editSnapshot{
 		editIdentity: owner, selection: selection{int(start), int(end)},
-		rich:   !strings.EqualFold(fieldClass, "Edit"),
+		rich:   rich,
 		length: int(length), limit: int(limit), multiline: style&esMultiline != 0, modified: modified != 0,
 	}, ""
 }

@@ -72,10 +72,24 @@ func (s editSnapshot) encode(text string) []uint16 {
 		}
 	}
 	units := utf16.Encode([]rune(strings.ReplaceAll(text, "\n", "\r\n")))
-	if s.length-(s.end-s.start)+len(units) > s.limit {
+	if s.length-(s.end-s.start)+s.insertLength(units) > s.limit {
 		return nil
 	}
 	return units
+}
+
+// All Rich Edit positions, including the length and limit, are expressed in
+// selection coordinates. EM_REPLACESEL still receives the original CRLFs.
+func (s editSnapshot) insertLength(units []uint16) int {
+	n := len(units)
+	if s.rich {
+		for _, u := range units {
+			if u == '\r' {
+				n--
+			}
+		}
+	}
+	return n
 }
 
 func (t *editTarget) confirm(text string) error {
@@ -94,17 +108,8 @@ func (t *editTarget) confirm(text string) error {
 	}
 	// EM_REPLACESEL has no success value. Require the expected length and
 	// collapsed caret in the same control. Failure must never trigger a retry.
-	length := t.length - (t.end - t.start) + len(units)
-	end := t.start + len(units)
-	if t.rich {
-		// Rich Edit 2+ counts CRLF as one paragraph mark in EM_GETSEL
-		// but as two UTF-16 units in WM_GETTEXTLENGTH.
-		for _, unit := range units {
-			if unit == '\r' {
-				end--
-			}
-		}
-	}
+	end := t.start + t.insertLength(units)
+	length := t.length - t.end + end
 	after, problem := t.source.snapshot()
 	if problem != "" || after.editIdentity != t.editIdentity || after.rich != t.rich || after.multiline != t.multiline ||
 		after.length != length || after.selection != (selection{end, end}) {

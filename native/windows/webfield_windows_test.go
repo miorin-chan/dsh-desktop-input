@@ -60,6 +60,17 @@ func TestWebReceiver(t *testing.T) {
 						return report('wrong-replacement')
 					break
 				case 'insert': if (rich.textContent !== '你好，世界🌏') return report('wrong-insertion'); break
+				case 'auto-advance':
+					area.value = '甲🙂旧文乙'
+					select()
+					area.addEventListener('input', () => document.querySelector('#other').focus(), {once:true})
+					break
+				case 'stopped': {
+					const other = document.querySelector('#other')
+					if (document.activeElement !== other || other.value !== '' || area.value !== '甲🙂你乙')
+						return report('wrote-after-focus-change')
+					break
+				}
 				default: document.querySelector(data).focus()
 			}
 			requestAnimationFrame(() => requestAnimationFrame(() => report('done')))
@@ -164,6 +175,7 @@ func TestWindowsWebField(t *testing.T) {
 		{"select", "", "a\tb", "manual"},
 		{"select", "return", sample, "inserted"},
 		{"div", "", sample, "inserted"},
+		{"auto-advance", "", "你好", "uncertain"},
 	} {
 		command(tc.focus)
 		if tc.change == "return" {
@@ -179,6 +191,9 @@ func TestWindowsWebField(t *testing.T) {
 		}
 		if got := target.insert(tc.text); got != tc.want || target.insert(sample) != "changed" {
 			t.Fatalf("%s %s: got %s, want %s (one-shot)", tc.focus, tc.change, got, tc.want)
+		}
+		if tc.focus == "auto-advance" {
+			command("stopped")
 		}
 		if tc.want == "inserted" {
 			if tc.focus == "select" {
