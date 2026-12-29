@@ -2,7 +2,11 @@
   "version": 1,
   "owner": "@miorin/dsh-desktop-input",
   "flags": {
-    "platforms": ["macos", "windows", "linux"],
+    "platforms": [
+      "macos",
+      "windows",
+      "linux"
+    ],
     "workflowImpact": {
       "en": "On a Mac, once you grant Accessibility permission, this plugin takes over the Dictation key (F5) in every app for its own recording, so the key no longer starts Apple Dictation. You can change the recording shortcut in the plugin details.",
       "zh": "在 Mac 上授予辅助功能权限后，苹果听写键（F5）在所有应用中都改由本插件用来录音，不再启动苹果听写。可在插件详情中更换录音快捷键。",
@@ -18,11 +22,26 @@
     {
       "id": "enabled",
       "control": "switch",
-      "group": "@miorin/dsh-atlas-profile#writing",
-      "surface": ["none", "pages"],
+      "group": "@miorin/dsh-atlas-profile#voice",
+      "surface": [
+        "none",
+        "pages"
+      ],
       "keywords": {
-        "en": ["floating editor", "global shortcut", "tray", "dictation"],
-        "zh": ["桌面输入法", "语音输入法", "全局快捷键", "悬浮窗", "上屏", "听写"]
+        "en": [
+          "floating editor",
+          "global shortcut",
+          "tray",
+          "dictation"
+        ],
+        "zh": [
+          "桌面输入法",
+          "语音输入法",
+          "全局快捷键",
+          "悬浮窗",
+          "上屏",
+          "听写"
+        ]
       },
       "title": {
         "de": "Desktop-Eingabe",
@@ -47,7 +66,9 @@
             "ru": "Вкл.",
             "zh": "开启"
           },
-          "target": { "enabled": true }
+          "target": {
+            "enabled": true
+          }
         },
         {
           "id": "off",
@@ -61,7 +82,9 @@
             "ru": "Выкл.",
             "zh": "关闭"
           },
-          "target": { "enabled": false }
+          "target": {
+            "enabled": false
+          }
         }
       ]
     }
