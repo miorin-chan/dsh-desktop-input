@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5 — 2026-12-29
+
+Decouple routine builds and releases onto Ubuntu runners, reusing the verified published macOS helper
+when `native/macos/` is unchanged and running `macos-26` arm64 verification on demand.
+Keep the macOS self-test compatible with modern AppKit activation policies
+and automatically synchronize the `latest` dist-tag for the active DSH release train.
+All three native components remain at 0.1.0.
+
 ## 0.1.4 — 2026-12-29
 
 - Move atlas setting to voice group.
