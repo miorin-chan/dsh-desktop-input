@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import os
 import WebKit
 
 // Only the command-line self-test uses this fixture. It cannot reach the Host,
@@ -31,6 +32,15 @@ import WebKit
     private var pending: HostPipe.Reply?
     private let output = ProcessInfo.processInfo.environment["DSH_INPUT_TEST_OUTPUT"]
     private weak var ui: DesktopInput?
+    private let stage = OSAllocatedUnfairLock(initialState: "waiting for WebKit ready")
+    private func mark(_ next: String) { stage.withLock { $0 = next } }
+    init() {
+        let stage = self.stage
+        let seconds = ProcessInfo.processInfo.environment["CI"] == nil ? 45 : 90
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) {
+            fail("Self-test timed out (\(seconds)s) while \(stage.withLock { $0 })")
+        }
+    }
     // Drive the same PCM accumulator as AVCaptureSession without opening a device.
     private func checkMeter() throws {
         guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
@@ -73,6 +83,7 @@ import WebKit
         }
     }
     private func recognize() async throws {
+        mark("recognize")
         for _ in 0..<80 {
             if let pending {
                 self.pending = nil
@@ -85,7 +96,10 @@ import WebKit
         }
         fail("No recognition request")
     }
-    private func js(_ code: String) async throws -> Any? { try await ui!.web.evaluateJavaScript(code) }
+    private func js(_ code: String) async throws -> Any? {
+        mark("js: \(code.replacingOccurrences(of: "\n", with: " ").prefix(100))")
+        return try await ui!.web.evaluateJavaScript(code)
+    }
     private func expect(_ condition: String) async throws {
         for _ in 0..<80 {
             if try await js("Boolean(\(condition))") as? Bool == true { return }
@@ -114,6 +128,7 @@ import WebKit
         try await Task.sleep(for: .milliseconds(35))
     }
     private func editShortcut(_ key: String, shift: Bool = false) async throws {
+        mark("editShortcut \(shift ? "Shift+" : "")Command+\(key)")
         guard let ui else { fail("No UI") }
         if key == "z" {
             for _ in 0..<80 {
@@ -296,11 +311,17 @@ import WebKit
     func run(_ input: DesktopInput) async {
         ui = input
         do {
+            mark("checkMeter")
             try checkMeter()
+            mark("checkDSHInput")
             try checkDSHInput()
+            mark("checkWindowTarget")
             try checkWindowTarget()
+            mark("checkShortcuts")
             try checkShortcuts()
+            mark("checkCapabilities")
             try Self.checkCapabilities()
+            mark("open")
             input.open()
             try await act("""
             window.q = s => document.querySelector(s)

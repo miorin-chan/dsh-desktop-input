@@ -12,6 +12,14 @@ import { targets, type Target } from './targets.mts'
 const main = JSON.parse(readFileSync('package.json', 'utf8'))
 const registry = 'https://registry.npmjs.org/'
 const dry = process.argv.includes('--dry-run')
+function parseTrainTag(versionOrRange: string): string | undefined {
+  const match = /(?:^|>=)\s*(\d+)\.(\d+)\.(\d+)/.exec(versionOrRange.trim())
+  if (!match) return undefined
+  const major = Number(match[1]), minor = Number(match[2]), patch = Number(match[3])
+  return major === 0 ? `dsh-${major}.${minor}.${patch}` : `dsh-${major}.${minor}`
+}
+const consumerTag = parseTrainTag(String(main.engines?.dsh ?? ''))
+assert.ok(consumerTag, `Cannot derive DSH train dist-tag from engines.dsh: ${main.engines?.dsh}`)
 assert.equal(main.name, '@miorin/dsh-desktop-input')
 assert.deepEqual(main.optionalDependencies, Object.fromEntries(targets.map(t => [t.package, t.version])))
 if (!dry) {
@@ -90,7 +98,7 @@ async function deliver({ name, version, file, source, target }: ReturnType<typeo
     if (publishing) {
       await res.body?.cancel()
       execFileSync('npx', ['--yes', 'npm@12.2.3', 'publish', source, '--provenance', '--access', 'public',
-        '--tag', target ? 'latest' : 'dsh-0.4.0', '--ignore-scripts', '--registry', registry], { stdio: 'inherit' })
+        '--tag', target ? 'latest' : consumerTag, '--ignore-scripts', '--registry', registry], { stdio: 'inherit' })
       console.log(`Waiting for ${spec} on npm`)
       res = await registryRead(url, deadline)
     }
@@ -111,6 +119,70 @@ async function deliver({ name, version, file, source, target }: ReturnType<typeo
   inspect(archive, target)
   console.log(`${dry ? 'Built' : 'Fetched'} ${spec}`)
   return archive
+}
+
+async function syncConsumerLatest(name: string, version: string, trainTag: string): Promise<void> {
+  if (version.includes('-')) return
+  const upstreamRes = await registryRead(`${registry}@deepseek-ai%2fdsh`, Date.now() + 2 * 60_000)
+  const upstream = await upstreamRes.json() as { 'dist-tags'?: { latest?: unknown } }
+  const upstreamLatest = upstream['dist-tags']?.latest
+  const upstreamTrain = typeof upstreamLatest === 'string' ? parseTrainTag(upstreamLatest) : undefined
+  if (upstreamTrain !== trainTag) {
+    console.log(`Skipping latest promotion for ${name}@${version} (train ${trainTag} !== upstream ${upstreamTrain ?? 'unknown'})`)
+    return
+  }
+  const escaped = name.replace('/', '%2f')
+  const tagsRes = await fetch(`${registry}-/package/${escaped}/dist-tags`, {
+    headers: { 'cache-control': 'no-cache' },
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (tagsRes.ok) {
+    const tags = await tagsRes.json() as { latest?: unknown }
+    if (tags.latest === version) {
+      console.log(`latest already points to ${name}@${version}`)
+      return
+    }
+  } else {
+    await tagsRes.body?.cancel()
+  }
+  const requestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL
+  const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN
+  assert.ok(requestUrl && requestToken, 'Missing GitHub Actions OIDC environment for dist-tag promotion')
+  const idUrl = new URL(requestUrl)
+  idUrl.searchParams.set('audience', 'npm:registry.npmjs.org')
+  const idRes = await fetch(idUrl, {
+    headers: { accept: 'application/json', authorization: `Bearer ${requestToken}` },
+    signal: AbortSignal.timeout(30_000),
+  })
+  assert.ok(idRes.ok, `OIDC ID token request failed: ${idRes.status}`)
+  const { value: idToken } = await idRes.json() as { value?: string }
+  assert.ok(idToken, 'OIDC ID token response missing value')
+  const exRes = await fetch(`${registry}-/npm/v1/oidc/token/exchange/package/${escaped}`, {
+    method: 'POST',
+    headers: { accept: 'application/json', authorization: `Bearer ${idToken}` },
+    signal: AbortSignal.timeout(30_000),
+  })
+  assert.ok(exRes.ok, `npm OIDC token exchange failed for ${name}: ${exRes.status}`)
+  const { token: npmToken } = await exRes.json() as { token?: string }
+  assert.ok(npmToken, `npm OIDC token exchange missing token for ${name}`)
+  const putUrl = `${registry}-/package/${escaped}/dist-tags/latest`
+  for (let attempt = 1; ; attempt++) {
+    const putRes = await fetch(putUrl, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${npmToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify(version),
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (putRes.ok) {
+      await putRes.body?.cancel()
+      console.log(`Promoted latest -> ${name}@${version}`)
+      return
+    }
+    const detail = await putRes.text().catch(() => '')
+    const retryable = putRes.status === 404 || putRes.status === 429 || putRes.status >= 500
+    assert.ok(retryable && attempt < 3, `Failed to promote latest for ${name}@${version}: ${putRes.status} ${detail}`)
+    await delay(8000)
+  }
 }
 
 // Inspect every candidate before publishing anything. Verify the actual registry archives again
@@ -134,6 +206,7 @@ try {
     }
   }
   const archive = await deliver(consumer)
+  if (!dry) await syncConsumerLatest(consumer.name, consumer.version, consumerTag)
   for (const target of targets) {
     const cwd = join(stage, target.id)
     const dir = join(cwd, 'desktop-input')

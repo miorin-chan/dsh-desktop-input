@@ -108,7 +108,8 @@ Ubuntu 在 Xvfb 和 Openbox 中验证真实 GTK 控件与 Host 管道。
 首次绑定由维护者在插件根目录运行 `node platforms/bootstrap-oidc.mts` 并完成 npm 验证。
 新增平台时可按目标单独登记，例如 `node platforms/bootstrap-oidc.mts win32-x64 linux`，保留其他包的原有权限。
 手动从 `main` 发布到 npm 时，保持 `native_x64` 关闭，将 `npm_version` 设为主包的精确版本。
-留空只运行验收。三端通过后，工作流复用已发布的精确平台版本，逐个下载校验，再将主包发布到 `dsh-0.4.0` 通道。
+留空只运行验收。三端通过后，工作流复用已发布的精确平台版本，逐个下载校验，
+再将主包发布到对应的宿主版本通道（与上游现行稳定线一致时同步更新 `latest`）。
 每包最多等待十分钟，等待期间只重试读取。
 推送版本标签还会创建或更新 GitHub Release，附上四个 npm 压缩包和三份预装依赖的离线目录归档。
 
