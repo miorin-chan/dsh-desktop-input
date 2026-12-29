@@ -85,7 +85,19 @@ func TestWebReceiver(t *testing.T) {
 		input := bufio.NewScanner(os.Stdin)
 		for input.Scan() {
 			command := input.Text()
-			p.enqueue(func() { p.post(command) })
+			p.enqueue(func() {
+				if command == "return" {
+					// On activation a host can take focus before it hands it
+					// to the embedded browser on a later message-loop turn.
+					user32.NewProc("SetFocus").Call(p.window)
+					fmt.Println("done")
+					time.AfterFunc(100*time.Millisecond, func() {
+						p.enqueue(func() { p.controller.call(12, 0) }) // MoveFocus
+					})
+					return
+				}
+				p.post(command)
+			})
 		}
 		p.shutdown(true)
 	}()
@@ -150,10 +162,13 @@ func TestWindowsWebField(t *testing.T) {
 		{"select", "#other", sample, "changed"},
 		{"select", "", "line\nbreak", "manual"},
 		{"select", "", "a\tb", "manual"},
-		{"select", "unchanged", sample, "inserted"},
+		{"select", "return", sample, "inserted"},
 		{"div", "", sample, "inserted"},
 	} {
 		command(tc.focus)
+		if tc.change == "return" {
+			command("unchanged")
+		}
 		target, problem := captureTarget()
 		if target == nil || target.owner().window != window || !target.singleLine() {
 			t.Fatalf("%s capture failed: %s", tc.focus, problem)

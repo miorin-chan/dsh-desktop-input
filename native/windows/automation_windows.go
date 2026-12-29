@@ -245,6 +245,23 @@ func (t *automationTarget) confirm(client *comObject, original *automationField,
 	if err != nil || len(units) > 32768 {
 		return "manual"
 	}
+	// WM_NULL synchronizes with the top-level window, not an embedded
+	// browser's input thread. Wait only while focus is still on the host.
+	// Any different child or foreground window invalidates this request.
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for {
+		window, field := editFocus()
+		if window != t.window {
+			return "changed"
+		}
+		if field == t.field {
+			break
+		}
+		if (field != 0 && field != window) || time.Now().After(deadline) {
+			return "changed"
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
 	current, _ := t.capture(client)
 	if current == nil {
 		return "changed"
@@ -267,7 +284,7 @@ func (t *automationTarget) confirm(client *comObject, original *automationField,
 			return "uncertain"
 		}
 	}
-	deadline := time.Now().Add(600 * time.Millisecond)
+	deadline = time.Now().Add(600 * time.Millisecond)
 	for t.focused() && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 		f, _ := focusedField(client, t.fieldPID)
