@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6 — 2026-12-29
+
+Run publish jobs when on-demand macOS verification is skipped.
+
 ## 0.1.5 — 2026-12-29
 
 Decouple routine builds and releases onto Ubuntu runners, reusing the verified published macOS helper

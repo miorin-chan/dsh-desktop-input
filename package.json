@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-desktop-input",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "license": "MIT",
   "description": "Type, dictate and review text in a floating editor, then insert it into a supported desktop app.",
   "type": "module",
