@@ -73,7 +73,7 @@
   },
   "optionalDependencies": {
     "@miorin/dsh-desktop-input-darwin-arm64": "0.1.0",
-    "@miorin/dsh-desktop-input-win32-x64": "0.1.0",
+    "@miorin/dsh-desktop-input-win32-x64": "0.1.1",
     "@miorin/dsh-desktop-input-linux": "0.1.0"
   },
   "devDependencies": {

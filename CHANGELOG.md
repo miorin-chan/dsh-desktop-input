@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Windows component 0.1.1 recognizes Unicode Rich Edit controls and uses Windows UI Automation
+to check the caret or selection in web editors and other supported text fields.
+The UI Automation path accepts single-line drafts and checks the inserted text before clearing the draft.
+
 ## 0.1.6 — 2026-12-29
 
 Run publish jobs when on-demand macOS verification is skipped.

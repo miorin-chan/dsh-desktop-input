@@ -29,8 +29,9 @@
 浮窗只在本机桌面配置中运行。系统依赖齐备后，断网也能编辑和合并缩写。
 
 - **Windows** 需要可用的资源管理器系统托盘和 Microsoft Edge WebView2 Runtime 123 或更高版本。
-  Windows 程序未签名。可直接写入标准 Unicode `EDIT` 输入框。
-  浏览器、聊天应用、自绘编辑器及新版记事本等可能使用其他控件，需要手动复制。
+  Windows 程序未签名。可直接写入 Unicode `EDIT` 和 Rich Edit 输入框。
+  网页编辑器等应用通过 Windows UI 自动化接口公开可写选区时，可以上屏单行文字。
+  应用未公开光标或选区时，请手动复制草稿。
 - **Linux** 需要图形会话、`/usr/bin/python3`（3.9 及以上）、PyGObject、GTK 3 和 WebKitGTK 4.1（引擎 2.46 及以上）。
   写回依赖桌面无障碍服务 AT-SPI 2 和应用公开的可编辑文本框，已验证 GTK 单行及多行控件。
   X11 全局键需要 libxcb。Wayland 使用桌面键盘按钮，支持的桌面可选装 GtkLayerShell，避免按钮获得键盘焦点。

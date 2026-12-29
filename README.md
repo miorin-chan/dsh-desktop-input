@@ -33,8 +33,10 @@ Reinstall the complete plugin. The editor runs only in a local desktop profile.
 With the system requirements in place you can type and merge acronyms offline.
 
 - **Windows** requires the Explorer notification area and Microsoft Edge WebView2 Runtime 123 or later.
-  The Windows executable is unsigned. Direct insertion works in standard Unicode `EDIT` controls.
-  Browsers, chat apps, custom editors and recent versions of Notepad may require manual copying.
+  The Windows executable is unsigned. Direct insertion supports Unicode `EDIT` and Rich Edit controls.
+  In web editors and other apps that expose a writable selection through Windows UI Automation,
+  you can insert a single line.
+  Copy the draft manually if the app hides the caret or selection.
 - **Linux** requires a graphical session, `/usr/bin/python3` (3.9 or later), PyGObject,
   GTK 3 and WebKitGTK 4.1 (engine 2.46 or later).
   Direct insertion requires AT-SPI 2 and an app that exposes an editable field.

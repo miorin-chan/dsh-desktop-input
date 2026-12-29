@@ -5,7 +5,7 @@ export const targets = [
     executable: 'bin/desktop-input', backend: 'appkit', protocol: 1,
   },
   {
-    id: 'win32-x64', os: 'win32', cpus: ['x64'], package: '@miorin/dsh-desktop-input-win32-x64', version: '0.1.0',
+    id: 'win32-x64', os: 'win32', cpus: ['x64'], package: '@miorin/dsh-desktop-input-win32-x64', version: '0.1.1',
     executable: 'bin/desktop-input.exe', backend: 'webview2', protocol: 1,
   },
   {
