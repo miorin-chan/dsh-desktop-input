@@ -16,9 +16,14 @@
   },
   "items": [
     {
-      "id": "detail",
-      "control": "detail",
-      "group": "@miorin/dsh-atlas-profile#voice",
+      "id": "enabled",
+      "control": "switch",
+      "group": "@miorin/dsh-atlas-profile#writing",
+      "surface": ["none", "pages"],
+      "keywords": {
+        "en": ["floating editor", "global shortcut", "tray", "dictation"],
+        "zh": ["桌面输入法", "语音输入法", "全局快捷键", "悬浮窗", "上屏", "听写"]
+      },
       "title": {
         "de": "Desktop-Eingabe",
         "en": "Desktop input",
@@ -28,7 +33,37 @@
         "pt": "Entrada de texto na mesa",
         "ru": "Ввод текста на рабочем столе",
         "zh": "桌面输入"
-      }
+      },
+      "options": [
+        {
+          "id": "on",
+          "label": {
+            "de": "Ein",
+            "en": "On",
+            "es": "Activado",
+            "fr": "Activé",
+            "ja": "オン",
+            "pt": "Ativado",
+            "ru": "Вкл.",
+            "zh": "开启"
+          },
+          "target": { "enabled": true }
+        },
+        {
+          "id": "off",
+          "label": {
+            "de": "Aus",
+            "en": "Off",
+            "es": "Desactivado",
+            "fr": "Désactivé",
+            "ja": "オフ",
+            "pt": "Desativado",
+            "ru": "Выкл.",
+            "zh": "关闭"
+          },
+          "target": { "enabled": false }
+        }
+      ]
     }
   ]
 }
