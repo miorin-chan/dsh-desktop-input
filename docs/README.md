@@ -95,14 +95,19 @@ Host 通过 Connection 注册仅所有者可访问的 `GET /api/desktop-input/st
 
 ### 发布与验收
 
-四个 npm 包共用仓库的 `publish.yml`。工作流在 Apple 芯片的 Mac 上构建并预检，再将离线包交给两台测试机。
+四个 npm 包共用仓库的 `publish.yml`。工作流先检查锁定的 `darwin-arm64` 版本是否已发布到 npm，
+以及 `main` 推送是否改动 `native/macos/`（也可手动勾选 `macos_arm64`）：需要验证新或已改动的 Mac 组件时，
+由 `macos-26` 编译、验签并运行 `WKWebView` 自测；Mac 组件未变且已发布时，`ubuntu-24.04` 直接从源码构建主包、
+`win32-x64` 与 `linux`，拉取并复核已发布的 `darwin-arm64` 压缩包（含 Mach-O `arm64` 与 `LC_CODE_SIGNATURE` 校验），
+再将离线包交给 Windows 与 Ubuntu 测试机。
 Windows x64 和 Ubuntu x64 各自从源码构建并启动本机组件，再用 DSH 加载器验证离线包的桌面和 Web 配置。
 Windows 验证 WebView2 启停、快捷键、受控 `EDIT` 写入和还焦。
 Ubuntu 在 Xvfb 和 Openbox 中验证真实 GTK 控件与 Host 管道。
-在 `main` 手动运行工作流时，勾选 `native_x64` 可让这两台测试机各自打包、解压并验收，无需等待 Mac。
-普通推送仍然验收 Mac 构建的共享归档。
-本地可将一次 `pack:all` 生成的四个 `.tgz` 放进空的 `dist/`，运行 `node platforms/publish.mts --dry-run`。
-预演只读取本地包，将各平台的完整离线归档写入 `release/`，
+在 `main` 手动运行工作流时，勾选 `native_x64` 可让这两台测试机各自打包、解压并验收，
+无需等待 Mac；勾选 `macos_arm64` 可强制运行 Apple 芯片构建与自测。
+本地可将一次 `pack:all` 生成的四个 `.tgz` 放进空的 `dist/`，运行 `node platforms/publish.mts --dry-run`；
+复用已发布的原生包时加上 `--fetch-published`。
+预演只读取本地包（或显式拉取已发布的原生包），将各平台的完整离线归档写入 `release/`，
 再用 `node platforms/smoke.mts <解压后的主包目录>` 在目标桌面验证启动。
 
 首次绑定由维护者在插件根目录运行 `node platforms/bootstrap-oidc.mts` 并完成 npm 验证。

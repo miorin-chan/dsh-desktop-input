@@ -133,11 +133,14 @@ async function stage(packages: Awaited<ReturnType<typeof buildPlatform>>[]) {
   }
 }
 
-const requested = process.argv.find(arg => arg.startsWith('--target='))?.slice('--target='.length)
+const requested = process.argv.filter(arg => arg.startsWith('--target=')).map(arg => arg.slice('--target='.length))
+for (const id of requested) {
+  if (!targets.some(t => t.id === id)) throw Error(`No native package for ${id}`)
+}
 const current = targetFor(process.platform, process.arch)
-const selected = requested !== undefined ? targets.filter(t => t.id === requested)
+const selected = requested.length ? targets.filter(t => requested.includes(t.id))
   : process.argv.includes('--all') ? targets : current ? [current] : []
-if (!selected.length && (pack || requested !== undefined)) throw Error(`No native package for ${requested ?? process.platform + '-' + process.arch}`)
+if (!selected.length && pack) throw Error(`No native package for ${process.platform}-${process.arch}`)
 const built = []
 for (const target of selected) built.push(await buildPlatform(target, join(bin, target.id)))
 if (pack) await stage(built)

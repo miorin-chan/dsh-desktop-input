@@ -10,6 +10,10 @@ on:
         description: Test Windows and Ubuntu with their own offline builds, independently of macOS
         type: boolean
         default: false
+      macos_arm64:
+        description: Build and self-test the macOS arm64 helper on an Apple silicon runner
+        type: boolean
+        default: false
       npm_version:
         description: Publish to npm only after full checks on main (exact plugin version, blank for tests only)
         type: string
@@ -19,10 +23,114 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  plan:
     if: ${{ !inputs.native_x64 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.check.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          FORCE_MACOS: ${{ inputs.macos_arm64 }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { execFileSync } from 'node:child_process'
+          import { appendFileSync, readFileSync } from 'node:fs'
+          import { setTimeout as delay } from 'node:timers/promises'
+
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+          const version = pkg.optionalDependencies['@miorin/dsh-desktop-input-darwin-arm64']
+          if (!version) throw Error('Missing @miorin/dsh-desktop-input-darwin-arm64 version in package.json')
+          const url = `https://registry.npmjs.org/@miorin%2fdsh-desktop-input-darwin-arm64/${version}`
+          let published = false
+          for (let attempt = 1; ; attempt++) {
+            const res = await fetch(url, { headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(30_000) })
+            await res.body?.cancel()
+            if (res.status === 200) { published = true; break }
+            if (res.status === 404) { published = false; break }
+            if ((res.status !== 429 && res.status < 500) || attempt >= 3) {
+              throw Error(`npm lookup failed for darwin-arm64@${version}: ${res.status}`)
+            }
+            await delay(5000)
+          }
+          const forced = process.env.FORCE_MACOS === 'true'
+          let touched = false
+          if (process.env.EVENT_NAME === 'push' && process.env.REF === 'refs/heads/main') {
+            const before = process.env.BEFORE || ''
+            const sha = process.env.SHA || 'HEAD'
+            let base = ''
+            if (/^[0-9a-f]{40}$/.test(before) && !/^0+$/.test(before)) {
+              try {
+                execFileSync('git', ['merge-base', '--is-ancestor', before, sha], { stdio: 'ignore' })
+                base = before
+              } catch { base = '' }
+            }
+            if (!base) {
+              try {
+                execFileSync('git', ['rev-parse', '--verify', `${sha}~1`], { stdio: 'ignore' })
+                base = `${sha}~1`
+              } catch { base = '' }
+            }
+            if (base) {
+              const out = execFileSync('git', ['diff', '--name-only', base, sha, '--', 'native/macos/'], { encoding: 'utf8' }).trim()
+              touched = out.length > 0
+            }
+          }
+          const runMacos = !published || forced || touched
+          console.log(JSON.stringify({ version, published, forced, touched, macos: runMacos }))
+          appendFileSync(process.env.GITHUB_OUTPUT, `macos=${runMacos}\n`)
+          EOF
+
+  macos:
+    needs: plan
+    if: ${{ !inputs.native_x64 && needs.plan.outputs.macos == 'true' }}
     runs-on: macos-26
     timeout-minutes: 25
+    concurrency:
+      group: desktop-input-macos-arm64
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '11.28.5'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: test "$(uname -m)" = arm64 && swiftc --version
+      - run: pnpm install --frozen-lockfile
+      - run: npm run check
+      - run: npm run pack:platform
+      - run: |
+          mkdir dist
+          cp bin/delivery-*/miorin-dsh-desktop-input-darwin-arm64-*.tgz dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: darwin-package
+          path: dist/*.tgz
+          if-no-files-found: error
+
+  build:
+    needs: [plan, macos]
+    if: ${{ !cancelled() && !inputs.native_x64 && needs.plan.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,18 +146,28 @@ jobs:
         with:
           go-version: stable
           cache-dependency-path: native/windows/go.sum
-      - run: test "$(uname -m)" = arm64 && swiftc --version
       - run: pnpm install --frozen-lockfile
       - run: npm run check
       - run: go test -race ./...
         working-directory: native/windows
-      - run: npm run pack:all
-      - run: node scripts/platform.mjs --all --check
-      - name: Verify the consumer, native packages and offline archives
+      - name: Build and pack consumer, Windows and Linux packages
         run: |
+          node scripts/platform.mjs --target=win32-x64 --target=linux
+          node scripts/platform.mjs --target=win32-x64 --target=linux --pack
+          node scripts/platform.mjs --target=win32-x64 --target=linux --check
           mkdir dist
           cp bin/delivery-*/*.tgz dist/
-          node platforms/publish.mts --dry-run
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.plan.outputs.macos == 'true' }}
+        with:
+          name: darwin-package
+          path: dist
+      - name: Verify built packages and offline archives
+        if: ${{ needs.plan.outputs.macos == 'true' }}
+        run: node platforms/publish.mts --dry-run
+      - name: Verify built packages, reused Mac package and offline archives
+        if: ${{ needs.plan.outputs.macos != 'true' }}
+        run: node platforms/publish.mts --dry-run --fetch-published
       - uses: actions/upload-artifact@v7
         with:
           name: packages
@@ -189,7 +307,7 @@ jobs:
   npm-only:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.native_x64 && inputs.npm_version != ''
     needs: [build, windows, linux]
-    runs-on: macos-26-intel
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency: publish-desktop-input
     permissions:
@@ -215,7 +333,7 @@ jobs:
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [build, windows, linux]
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency: publish-desktop-input
     permissions:

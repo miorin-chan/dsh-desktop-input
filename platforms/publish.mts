@@ -7,11 +7,13 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { resolveHelper } from '../src/host/platform.ts'
+import { verifyDarwinMachO } from './macho.mts'
 import { targets, type Target } from './targets.mts'
 
 const main = JSON.parse(readFileSync('package.json', 'utf8'))
 const registry = 'https://registry.npmjs.org/'
 const dry = process.argv.includes('--dry-run')
+const fetchPublished = process.argv.includes('--fetch-published')
 function parseTrainTag(versionOrRange: string): string | undefined {
   const match = /(?:^|>=)\s*(\d+)\.(\d+)\.(\d+)/.exec(versionOrRange.trim())
   if (!match) return undefined
@@ -32,10 +34,6 @@ if (!dry) {
     assert.equal(process.env.GITHUB_REF, `refs/tags/v${main.version}`)
   }
 }
-const files = readdirSync('dist', { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.tgz'))
-assert.equal(files.length, targets.length + 1)
-const release = resolve('release')
-mkdirSync(release, { recursive: true })
 
 function inspect(archive: string, target?: Target) {
   const manifest = JSON.parse(execFileSync('tar', ['-xOzf', archive, 'package/package.json'], { encoding: 'utf8' }))
@@ -63,17 +61,6 @@ function inspect(archive: string, target?: Target) {
   }
 }
 
-function candidate(target?: Target) {
-  const name = target?.package ?? main.name
-  const version = target?.version ?? main.version
-  const file = `${name.slice(1).replace('/', '-')}-${version}.tgz`
-  const path = files.find(f => basename(f) === file)
-  assert.ok(path, `Missing ${file}`)
-  const source = resolve('dist', path)
-  inspect(source, target)
-  return { target, name, version, file, source }
-}
-
 // The version endpoint and the tarball may become public at different times. Only retry reads.
 async function registryRead(url: string, deadline: number, allowMissing = false): Promise<Response> {
   for (;;) {
@@ -85,6 +72,56 @@ async function registryRead(url: string, deadline: number, allowMissing = false)
     }
     await delay(8000)
   }
+}
+
+if (fetchPublished) {
+  assert.ok(dry, '--fetch-published requires --dry-run')
+  mkdirSync('dist', { recursive: true })
+  const existing = new Set(
+    readdirSync('dist', { recursive: true, encoding: 'utf8' })
+      .filter(f => f.endsWith('.tgz'))
+      .map(f => basename(f)),
+  )
+  const deadline = Date.now() + 10 * 60_000
+  for (const target of targets) {
+    const file = `${target.package.slice(1).replace('/', '-')}-${target.version}.tgz`
+    if (existing.has(file)) continue
+    const url = registry + target.package.replace('/', '%2f') + '/' + target.version
+    const res = await registryRead(url, deadline, true)
+    assert.notEqual(
+      res.status,
+      404,
+      `Native package ${target.package}@${target.version} is not published on npm; build it on its native runner first`,
+    )
+    const info = await res.json()
+    assert.equal(info.name, target.package)
+    assert.equal(info.version, target.version)
+    assert.equal(info.repository?.url, main.repository.url)
+    assert.equal(new URL(info.dist.tarball).origin, new URL(registry).origin)
+    const tarballRes = await registryRead(info.dist.tarball, deadline)
+    const bytes = Buffer.from(await tarballRes.arrayBuffer())
+    assert.equal('sha512-' + createHash('sha512').update(bytes).digest('base64'), info.dist.integrity)
+    const dest = resolve('dist', file)
+    writeFileSync(dest, bytes)
+    inspect(dest, target)
+    console.log(`Reused published ${target.package}@${target.version}`)
+  }
+}
+
+const files = readdirSync('dist', { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.tgz'))
+assert.equal(files.length, targets.length + 1)
+const release = resolve('release')
+mkdirSync(release, { recursive: true })
+
+function candidate(target?: Target) {
+  const name = target?.package ?? main.name
+  const version = target?.version ?? main.version
+  const file = `${name.slice(1).replace('/', '-')}-${version}.tgz`
+  const path = files.find(f => basename(f) === file)
+  assert.ok(path, `Missing ${file}`)
+  const source = resolve('dist', path)
+  inspect(source, target)
+  return { target, name, version, file, source }
 }
 
 async function deliver({ name, version, file, source, target }: ReturnType<typeof candidate>) {
@@ -200,9 +237,12 @@ try {
     execFileSync('tar', ['-xzf', await deliver(part), '--strip-components=1', '-C', dependency])
     const executable = join(dependency, target.executable)
     if (target.os === 'darwin') {
-      execFileSync('codesign', ['--verify', executable])
-      const archs = execFileSync('lipo', ['-archs', executable], { encoding: 'utf8' }).trim().split(/\s+/)
-      assert.deepEqual(archs, target.cpus, 'Unexpected architectures in the packaged Mac helper')
+      verifyDarwinMachO(readFileSync(executable), target.cpus)
+      if (process.platform === 'darwin') {
+        execFileSync('codesign', ['--verify', executable])
+        const archs = execFileSync('lipo', ['-archs', executable], { encoding: 'utf8' }).trim().split(/\s+/)
+        assert.deepEqual(archs, target.cpus, 'Unexpected architectures in the packaged Mac helper')
+      }
     }
   }
   const archive = await deliver(consumer)

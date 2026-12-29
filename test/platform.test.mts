@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
+import { verifyDarwinMachO } from '../platforms/macho.mts'
 import { targets, targetFor } from '../platforms/targets.mts'
 import { resolveHelper } from '../src/host/platform.ts'
 import { isNativeStatus } from '../src/status.ts'
@@ -103,3 +104,33 @@ print(json.dumps(dict(type='unavailable', reason='display')), flush=True)
     await stop()
     assert.deepEqual(reports, ['display'])
   })
+
+test('verifyDarwinMachO accepts signed arm64 Mach-O executables and rejects fat, wrong-CPU or unsigned binaries', () => {
+  const valid = Buffer.alloc(64)
+  valid.writeUInt32LE(0xfeedfacf, 0)
+  valid.writeUInt32LE(0x0100000c, 4)
+  valid.writeUInt32LE(2, 12)
+  valid.writeUInt32LE(1, 16)
+  valid.writeUInt32LE(16, 20)
+  valid.writeUInt32LE(0x1d, 32)
+  valid.writeUInt32LE(16, 36)
+  valid.writeUInt32LE(48, 40)
+  valid.writeUInt32LE(16, 44)
+  verifyDarwinMachO(valid, ['arm64'])
+
+  const fat = Buffer.from(valid)
+  fat.writeUInt32LE(0xbebafeca, 0)
+  assert.throws(() => verifyDarwinMachO(fat, ['arm64']), /Expected single-architecture 64-bit Mach-O executable/)
+
+  const x86 = Buffer.from(valid)
+  x86.writeUInt32LE(0x01000007, 4)
+  assert.throws(() => verifyDarwinMachO(x86, ['arm64']), /Expected arm64 Mach-O CPU_TYPE_ARM64/)
+
+  const unsigned = Buffer.from(valid)
+  unsigned.writeUInt32LE(0x01, 32)
+  assert.throws(() => verifyDarwinMachO(unsigned, ['arm64']), /Missing Mach-O LC_CODE_SIGNATURE/)
+
+  const badRange = Buffer.from(valid)
+  badRange.writeUInt32LE(32, 44)
+  assert.throws(() => verifyDarwinMachO(badRange, ['arm64']), /Invalid Mach-O code signature range/)
+})
