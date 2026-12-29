@@ -36,7 +36,7 @@ type panel struct {
 	missing                  string
 	active, modal, returning bool
 	height                   int
-	target                   *editTarget
+	target                   destination
 	generation               int64
 	warning                  string
 	mic                      *microphone
@@ -113,6 +113,7 @@ func desktop(path string) bool {
 
 func (p *panel) dispose() {
 	p.closing = true
+	p.releaseTarget()
 	p.mic.discard()
 	p.unregister()
 	p.tray.remove()
@@ -283,7 +284,7 @@ func (p *panel) foreground() bool {
 func (p *panel) binding(problem string) {
 	data := map[string]any{"generation": 0, "name": "", "compatible": false, "problem": problem}
 	if p.target != nil {
-		data["generation"], data["name"], data["singleLine"] = p.generation, p.target.name, !p.target.multiline
+		data["generation"], data["name"], data["singleLine"] = p.generation, p.target.owner().name, p.target.singleLine()
 	}
 	p.signal("binding", data)
 }
@@ -357,11 +358,19 @@ func (p *panel) conceal() {
 	user32.NewProc("SetWindowPos").Call(p.window, 0, 0, 0, 0, 0, 0x97)
 }
 
+func (p *panel) releaseTarget() {
+	if p.target != nil {
+		p.target.release()
+		p.target = nil
+	}
+}
+
 func (p *panel) hide() {
 	if !p.active {
 		return
 	}
-	p.active, p.target = false, nil
+	p.active = false
+	p.releaseTarget()
 	p.discard()
 	for id := range p.services.pending {
 		p.services.cancel(id)
@@ -378,7 +387,9 @@ func (p *panel) insert(id, generation int64, text string) {
 	}
 	// Consume before any activation can re-enter the window procedure. Never
 	// refocus an EDIT manually: the original app must restore it on its own.
-	t := p.target
+	target := p.target
+	defer target.release()
+	t := target.owner()
 	p.target, p.returning = nil, true
 	defer func() { p.returning = false }()
 	result := "changed"
@@ -389,7 +400,7 @@ func (p *panel) insert(id, generation int64, text string) {
 			// Cross-thread activation is asynchronous. Synchronize with the
 			// receiving window before rechecking its focus and selection.
 			if _, ok := editMessage(t.window, 0, 0, 0); ok {
-				result = t.insert(text)
+				result = target.insert(text)
 			}
 		}
 	}

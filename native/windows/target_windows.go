@@ -21,7 +21,37 @@ var (
 
 type win32Edit struct{}
 
-func captureTarget() (*editTarget, string) { return bindEdit(win32Edit{}) }
+type destination interface {
+	owner() editIdentity
+	singleLine() bool
+	insert(string) string
+	release()
+}
+
+func (s editIdentity) owner() editIdentity { return s }
+func (t *editTarget) singleLine() bool     { return !t.multiline }
+func (t *editTarget) release()             {}
+
+func captureTarget() (destination, string) {
+	owner, problem := foregroundEditor()
+	if problem != "" {
+		return nil, problem
+	}
+	// A rejected native control (including masked EDITs) must never get a
+	// second chance through a less specific accessibility provider.
+	class := strings.ToLower(editClass(owner.field))
+	if class == "edit" || strings.HasPrefix(class, "richedit") {
+		t, problem := bindEdit(win32Edit{})
+		if problem != "" {
+			return nil, problem
+		}
+		if t.editIdentity != owner {
+			return nil, "unsupported"
+		}
+		return t, ""
+	}
+	return bindAutomation(owner)
+}
 
 func editProcess(pid uint32) (string, uint64) {
 	const queryLimitedInformation = 0x1000
@@ -61,7 +91,7 @@ func editOwner(handle uintptr) (uint32, uint32) {
 
 // Check the saved window before asking the OS to return focus. A recycled
 // HWND or PID must not cause an unrelated process to become foreground.
-func (t *editTarget) ownsWindow() bool {
+func (t editIdentity) ownsWindow() bool {
 	pid, thread := editOwner(t.window)
 	if pid != t.pid || thread != t.thread {
 		return false
@@ -107,6 +137,25 @@ func editMessage(field, msg, w, l uintptr) (uintptr, bool) {
 	return result, ok != 0
 }
 
+func foregroundEditor() (editIdentity, string) {
+	window, field := editFocus()
+	pid, thread := editOwner(window)
+	if window == 0 || pid == 0 || thread == 0 || pid == uint32(os.Getpid()) {
+		return editIdentity{}, "unsupported"
+	}
+	name, created := editProcess(pid)
+	class := editClass(window)
+	if protectedApp(name, class) {
+		return editIdentity{}, "protected"
+	}
+	owner := editIdentity{window, field, pid, thread, created, name}
+	root, _, _ := editAncestor.Call(field, 2)
+	if class == "" || name == "" || created == 0 || field == 0 || root != window {
+		return editIdentity{}, "unsupported"
+	}
+	return owner, ""
+}
+
 func (win32Edit) snapshot() (editSnapshot, string) {
 	const (
 		wmGetTextLength   = 0x000E
@@ -115,20 +164,14 @@ func (win32Edit) snapshot() (editSnapshot, string) {
 		emGetModify       = 0x00B8
 		esMultiline       = 0x4
 	)
-	window, field := editFocus()
-	pid, thread := editOwner(window)
-	if window == 0 || pid == 0 || thread == 0 || pid == uint32(os.Getpid()) {
+	owner, problem := foregroundEditor()
+	if problem != "" {
+		return editSnapshot{}, problem
+	}
+	if !owner.focused() {
 		return editSnapshot{}, "unsupported"
 	}
-	name, created := editProcess(pid)
-	class := editClass(window)
-	if protectedApp(name, class) {
-		return editSnapshot{}, "protected"
-	}
-	owner := editIdentity{window, field, pid, thread, created, name}
-	if class == "" || name == "" || created == 0 || field == 0 || !owner.focused() {
-		return editSnapshot{}, "unsupported"
-	}
+	field := owner.field
 	style, _, _ := editWindowLong.Call(field, ^uintptr(15)) // GWL_STYLE = -16
 	fieldClass := editClass(field)
 	if problem := editProblem(fieldClass, style); problem != "" {

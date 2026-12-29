@@ -235,7 +235,7 @@ jobs:
           & $env:DSH_INPUT_EXE --probe | Out-Host
           if ($LASTEXITCODE -ne 0) { throw 'Windows edit control probe failed' }
           $env:DSH_INPUT_INTERACTIVE = '1'
-          go -C native/windows test -count=1 -v -run '^TestWindowsPanel$'
+          go -C native/windows test -count=1 -v -run '^TestWindows(Panel|WebField)$'
       - uses: actions/upload-artifact@v7
         if: inputs.native_x64
         with:

@@ -16,27 +16,27 @@ import (
 // Use the loader and reference-counted COM bridge directly: the generated
 // pkg/webview2 v1.0.23 wrappers pass pointers for both BOOL and HWND values.
 // Slots below follow WebView2.idl, including the three IUnknown methods.
-type webObject struct{ vtable *[61]uintptr }
+type comObject struct{ vtable *[64]uintptr }
 
 //go:uintptrescapes
-func (o *webObject) call(slot int, args ...uintptr) bool {
+func (o *comObject) call(slot int, args ...uintptr) bool {
 	params := append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)
 	hr, _, _ := syscall.SyscallN(o.vtable[slot], params...)
 	return int32(hr) >= 0
 }
 
-func (o *webObject) release() { o.call(2) }
+func (o *comObject) release() { o.call(2) }
 
-func (o *webObject) query(iid string) *webObject {
+func (o *comObject) query(iid string) *comObject {
 	id, err := windows.GUIDFromString(iid)
-	var object *webObject
+	var object *comObject
 	if err != nil || !o.call(0, uintptr(unsafe.Pointer(&id)), uintptr(unsafe.Pointer(&object))) {
 		return nil
 	}
 	return object
 }
 
-func (o *webObject) text(slot int) string {
+func (o *comObject) text(slot int) string {
 	var data *uint16
 	if !o.call(slot, uintptr(unsafe.Pointer(&data))) || data == nil {
 		return ""
@@ -45,18 +45,18 @@ func (o *webObject) text(slot int) string {
 	return windows.UTF16PtrToString(data)
 }
 
-type controllerCreated func(uintptr, *webObject)
-type navigationStarting func(uintptr, *webObject)
-type navigationCompleted func(uintptr, *webObject)
-type permissionRequested func(uintptr, *webObject)
-type newWindowRequested func(uintptr, *webObject)
-type webMessageReceived func(uintptr, *webObject)
-type processFailed func(uintptr, *webObject)
+type controllerCreated func(uintptr, *comObject)
+type navigationStarting func(uintptr, *comObject)
+type navigationCompleted func(uintptr, *comObject)
+type permissionRequested func(uintptr, *comObject)
+type newWindowRequested func(uintptr, *comObject)
+type webMessageReceived func(uintptr, *comObject)
+type processFailed func(uintptr, *comObject)
 
 // All of these ICoreWebView2*Handler interfaces have a single Invoke method.
 // combridge owns the trampoline and its Go callback until COM releases it.
-func defineHandler[T ~func(uintptr, *webObject)](iid string) {
-	combridge.RegisterVTable[combridge.IUnknown, T](iid, func(self, sender uintptr, args *webObject) uintptr {
+func defineHandler[T ~func(uintptr, *comObject)](iid string) {
+	combridge.RegisterVTable[combridge.IUnknown, T](iid, func(self, sender uintptr, args *comObject) uintptr {
 		combridge.Resolve[T](self)(sender, args)
 		return 0
 	})
@@ -72,7 +72,7 @@ func init() {
 	defineHandler[processFailed]("{79E0AEA4-990B-42D9-AA1D-0FCC2E5BC7F1}")
 }
 
-func subscribe[T ~func(uintptr, *webObject)](view *webObject, slot int, handle T) bool {
+func subscribe[T ~func(uintptr, *comObject)](view *comObject, slot int, handle T) bool {
 	callback := combridge.New(handle)
 	defer callback.Close()
 	var token int64
@@ -81,7 +81,7 @@ func subscribe[T ~func(uintptr, *webObject)](view *webObject, slot int, handle T
 
 type browser struct {
 	window           uintptr
-	controller, view *webObject
+	controller, view *comObject
 	script           string
 	loaded, closed   bool
 	fail             func()
@@ -105,13 +105,13 @@ func (b *browser) EnvironmentCompleted(result webviewloader.HRESULT, env *webvie
 	if b.closed {
 		return 0
 	}
-	if result < 0 || env == nil || !b.createController((*webObject)(unsafe.Pointer(env))) {
+	if result < 0 || env == nil || !b.createController((*comObject)(unsafe.Pointer(env))) {
 		b.fail()
 	}
 	return 0
 }
 
-func (b *browser) createController(env *webObject) bool {
+func (b *browser) createController(env *comObject) bool {
 	if !supportsPanel(env.text(5)) { // get_BrowserVersionString
 		return false
 	}
@@ -122,12 +122,12 @@ func (b *browser) createController(env *webObject) bool {
 		return false
 	}
 	defer private.release()
-	var options *webObject
+	var options *comObject
 	if !private.call(20, uintptr(unsafe.Pointer(&options))) || options == nil {
 		return false
 	}
 	defer options.release()
-	callback := combridge.New(controllerCreated(func(hr uintptr, controller *webObject) {
+	callback := combridge.New(controllerCreated(func(hr uintptr, controller *comObject) {
 		if b.closed {
 			return
 		}
@@ -141,13 +141,13 @@ func (b *browser) createController(env *webObject) bool {
 
 const panelHTML = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"></head><body></body></html>`
 
-func (b *browser) configure(controller *webObject) bool {
+func (b *browser) configure(controller *comObject) bool {
 	controller.call(1) // Keep the controller beyond this callback.
 	b.controller = controller
 	if !controller.call(25, uintptr(unsafe.Pointer(&b.view))) || b.view == nil {
 		return false
 	}
-	var settings *webObject
+	var settings *comObject
 	if !b.view.call(3, uintptr(unsafe.Pointer(&settings))) || settings == nil {
 		return false
 	}
@@ -171,7 +171,7 @@ func (b *browser) configure(controller *webObject) bool {
 	// The only navigation is our initial NavigateToString. Bind the script
 	// just once, after verifying the top-level document's origin and status.
 	initial := true
-	allowLocal := func(_ uintptr, args *webObject) {
+	allowLocal := func(_ uintptr, args *comObject) {
 		if initial {
 			// NavigateToString can use an internal URI before the document
 			// commits. Verify the final URL before injecting any script.
@@ -180,7 +180,7 @@ func (b *browser) configure(controller *webObject) bool {
 		}
 		args.call(8, 1) // put_Cancel
 	}
-	load := func(_ uintptr, args *webObject) {
+	load := func(_ uintptr, args *comObject) {
 		if b.loaded || b.closed {
 			return
 		}
@@ -196,15 +196,15 @@ func (b *browser) configure(controller *webObject) bool {
 	page, _ := syscall.UTF16PtrFromString(panelHTML)
 	return subscribe[navigationStarting](b.view, 7, allowLocal) &&
 		subscribe[navigationCompleted](b.view, 15, load) &&
-		subscribe[navigationStarting](b.view, 17, func(_ uintptr, args *webObject) { args.call(8, 1) }) &&
-		subscribe[permissionRequested](b.view, 23, func(_ uintptr, args *webObject) { args.call(7, 2) }) &&
+		subscribe[navigationStarting](b.view, 17, func(_ uintptr, args *comObject) { args.call(8, 1) }) &&
+		subscribe[permissionRequested](b.view, 23, func(_ uintptr, args *comObject) { args.call(7, 2) }) &&
 		subscribe[processFailed](b.view, 25, b.processFailure) &&
 		subscribe[webMessageReceived](b.view, 34, b.message) &&
-		subscribe[newWindowRequested](b.view, 44, func(_ uintptr, args *webObject) { args.call(6, 1) }) &&
+		subscribe[newWindowRequested](b.view, 44, func(_ uintptr, args *comObject) { args.call(6, 1) }) &&
 		b.bounds() && b.view.call(6, uintptr(unsafe.Pointer(page)))
 }
 
-func (b *browser) processFailure(_ uintptr, args *webObject) {
+func (b *browser) processFailure(_ uintptr, args *comObject) {
 	if b.closed {
 		return
 	}
@@ -216,7 +216,7 @@ func (b *browser) processFailure(_ uintptr, args *webObject) {
 	}
 }
 
-func (b *browser) message(_ uintptr, args *webObject) {
+func (b *browser) message(_ uintptr, args *comObject) {
 	if !b.loaded || b.closed || args.text(3) != "about:blank" {
 		return
 	}
