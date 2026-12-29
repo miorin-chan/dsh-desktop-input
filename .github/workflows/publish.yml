@@ -305,7 +305,7 @@ jobs:
           if-no-files-found: error
 
   npm-only:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.native_x64 && inputs.npm_version != ''
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.native_x64 && inputs.npm_version != '' && needs.build.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     needs: [build, windows, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -331,7 +331,7 @@ jobs:
         run: node platforms/publish.mts
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     needs: [build, windows, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
