@@ -7,8 +7,8 @@ The published artifacts bundle third-party code from these packages:
 
 | Package | Version | License | Bundled in | Source |
 | --- | --- | --- | --- | --- |
-| `@deepseek-ai/cosmokit` | `1.11.0` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/cosmokit> |
-| `@deepseek-ai/schemastery` | `3.21.0` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/schemastery> |
+| `@deepseek-ai/cosmokit` | `1.11.1-alpha.1` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/cosmokit> |
+| `@deepseek-ai/schemastery` | `3.21.1-alpha.1` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/schemastery> |
 | `react` | `19.3.1` | MIT | `bin/panel.js` | <https://github.com/react/react/tree/main/packages/react> |
 | `react-dom` | `19.3.1` | MIT | `bin/panel.js` | <https://github.com/react/react/tree/main/packages/react-dom> |
 | `scheduler` | `0.28.0` | MIT | `bin/panel.js` | <https://github.com/react/react/tree/main/packages/scheduler> |

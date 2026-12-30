@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.7
+## 0.1.7 — 2026-12-30
 
 Windows component 0.1.1 recognizes Unicode Rich Edit controls and uses Windows UI Automation
 to check the caret or selection in web editors and other supported text fields.
