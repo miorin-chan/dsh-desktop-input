@@ -42,9 +42,11 @@ export const Config = z.object({
   compatInsert: z.boolean().default(true).volatile(),
 })
 
-export function apply(ctx: Context, config: HostConfig = Config({})): void {
+type PluginContext = Pick<Context, 'effect' | 'fiber' | 'get' | 'inject' | 'logger' | 'on'>
+
+export function apply(ctx: PluginContext, config: HostConfig = Config({})): void {
   let status: NativeStatus = { state: 'web' }
-  ctx.inject(['connection'], scope => {
+  ctx.inject(['connection'], (scope: Pick<Context, 'connection' | 'effect'>) => {
     registerFetchRoute(scope, {
       path: STATUS_PATH,
       methods: ['GET'],

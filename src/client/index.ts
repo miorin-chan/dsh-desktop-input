@@ -5,9 +5,10 @@ import type { Preferences } from '../host'
 import { LABELS, NS } from './labels'
 import { PACKAGE, SETTINGS, Settings, type SettingsInjected } from './settings'
 
-export const inject = ['slots', 'locale', 'configForms']
+export const inject = ['slots', 'locale', 'configForms'] satisfies (keyof Context)[]
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'get'>
 
-export function apply(ctx: Context): void {
+export function apply(ctx: PluginContext): void {
   const preferences = ctx.configForms.get<Preferences>(NS)
   ctx.effect(() => ctx.locale.register(NS, LABELS))
   ctx.slots.inject(SETTINGS, () => ctx.slots.register({

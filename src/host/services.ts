@@ -27,7 +27,7 @@ function exact(params: Params, ...keys: string[]) {
   }
 }
 
-function catalog(ctx: Context, service: SpeechService): SpeechCatalog {
+function catalog(ctx: Pick<Context, 'get'>, service: SpeechService): SpeechCatalog {
   const controller: { catalog(): SpeechCatalog } | undefined = ctx.get('speechController')
   const limits = controller?.catalog()
   const maxAudioBytes = Math.min(limits?.maxAudioBytes ?? Infinity, 4 * 1024 * 1024)
@@ -71,7 +71,7 @@ function destination(catalog: SpeechCatalog) {
   }
 }
 
-function speechBridge(ctx: Context) {
+function speechBridge(ctx: Pick<Context, 'get'>) {
   let selected: ReturnType<typeof destination>
   return async (method: 'catalog' | 'transcribe', params: Params, signal: AbortSignal): Promise<SpeechRemoteResult<SpeechCatalog | SpeechTranscript>> => {
     if (method === 'catalog') {
@@ -196,7 +196,7 @@ async function polish(connection: Connection, body: Passage, signal: AbortSignal
   }
 }
 
-export function createServices(ctx: Context): Services {
+export function createServices(ctx: Pick<Context, 'get'>): Services {
   const speech = speechBridge(ctx)
   return async (method, params, signal) => {
     signal.throwIfAborted()

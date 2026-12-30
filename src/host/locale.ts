@@ -16,9 +16,9 @@ export function readLocalePreference(settings: { describe(): readonly Entry[] })
 }
 
 /** Observe DSH's optional `locale.preference` setting and notify only when the normalized value changes. */
-export function observeLocale(ctx: Context, onChange: (locale: string | null) => void): void {
+export function observeLocale(ctx: Pick<Context, 'inject'>, onChange: (locale: string | null) => void): void {
   let current: string | null | undefined
-  ctx.inject(['settings'], scope => {
+  ctx.inject(['settings'], (scope: Pick<Context, 'settings' | 'on'>) => {
     const sync = () => {
       const next = readLocalePreference(scope.settings)
       if (next !== undefined && next !== current) onChange(current = next)
