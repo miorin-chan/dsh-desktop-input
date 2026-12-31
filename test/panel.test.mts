@@ -75,7 +75,7 @@ async function panel(t, answer) {
     addEventListener(_, listen) { receive = data => listen({ data }) },
     postMessage(request) {
       requests.push(request)
-      const reply = answer(request) ?? { value: true }
+      const reply = answer(request) ?? { value: ['glossary', 'glossaryVersion'].includes(request.method) ? null : true }
       void Promise.resolve(reply).then(result => receive({ id: request.id, ...result }))
     },
   } }
@@ -88,8 +88,200 @@ async function panel(t, answer) {
     q('textarea').value = text
     q('textarea').dispatchEvent(new window.Event('input', { bubbles: true }))
   }
-  return { q, bind, edit, signal, requests }
+  const key = (node, key, type = 'keydown', options = {}) => node.dispatchEvent(new window.KeyboardEvent(type, {
+    key, bubbles: true, cancelable: true, ...options,
+  }))
+  return { q, bind, edit, signal, requests, key, window }
 }
+
+const trigger = '[data-action=glossary]'
+const apply = '[data-action=glossary-apply]'
+const inputs = '[data-glossary] input[type=checkbox]'
+const glossary = { version: 'one', baseEnabled: true, rules: [
+  { from: '米奥林', to: 'Miorin', source: 'global' },
+  { from: '五亿全书', to: '5e全书', source: 'global' },
+  { from: 'A P I 设计', to: '接口设计', source: 'global' },
+  { from: 'github', to: 'GitHub', source: 'base' },
+] }
+
+function terms(method, snapshot = glossary) {
+  if (method === 'glossary') return { value: snapshot }
+  if (method === 'glossaryVersion') return { value: snapshot?.version ?? null }
+}
+
+test('the panel checks aliases and protected acronyms locally and submits the checked rows as one editor edit', async t => {
+  const { bind, signal, edit, q, key, requests, window } = await panel(t, ({ method }) => terms(method))
+  bind({})
+  signal('open')
+  const area = q('textarea')
+  const draft = '打开米奥林，米奥林和五亿全书。Miorin miorin，A P I 设计与 A P I，github。'
+  const commands = []
+  window.document.execCommand = (...args) => { commands.push(args); return false }
+  edit(draft)
+  area.setSelectionRange(draft.indexOf('五亿全书'), draft.indexOf('五亿全书') + 4)
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '6'))
+  q(trigger).click()
+  await t.waitFor(() => assert.ok(q(inputs)))
+  const checks = () => [...window.document.querySelectorAll(inputs)]
+  assert.deepEqual(checks().map(input => input.checked), [false, false, false, false, true, true])
+  assert.deepEqual([...window.document.querySelectorAll('[data-glossary] bdi')].map(el => el.textContent),
+    ['米奥林', 'Miorin', '米奥林', 'Miorin', '五亿全书', '5e全书', 'A P I 设计', '接口设计', 'A P I', 'API', 'github', 'GitHub'])
+  assert.ok(window.document.activeElement === q(inputs))
+  assert.equal(key(q(inputs), 'ArrowDown'), false)
+  assert.ok(window.document.activeElement === checks()[1])
+  assert.equal(key(checks()[1], 'ArrowUp'), false)
+  assert.ok(window.document.activeElement === q(inputs))
+  assert.equal(key(q(inputs), 'Enter'), false)
+  assert.equal(key(area, 'Enter'), false)
+  key(area, 'Enter', 'keyup')
+  checks()[2].click()
+  window.document.querySelectorAll('[data-action=glossary-ignore]')[1].click()
+  await t.waitFor(() => assert.equal(q(trigger).textContent, '5'))
+  assert.deepEqual(checks().map(input => input.checked), [true, true, false, true, true])
+  assert.equal(area.value, draft)
+  q(apply).click()
+  const expected = '打开Miorin，米奥林和5e全书。Miorin miorin，A P I 设计与 API，GitHub。'
+  await t.waitFor(() => assert.equal(area.value, expected))
+  assert.ok(window.document.activeElement === area)
+  assert.deepEqual(commands, [['insertText', false, expected]])
+  assert.equal(area.value.slice(area.selectionStart, area.selectionEnd), '5e全书')
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '1'))
+  assert.ok(!requests.some(r => ['insert', 'polish', 'transcribe'].includes(r.method)))
+  for (const request of requests.filter(r => r.method.startsWith('glossary'))) assert.deepEqual(Object.keys(request.params), [])
+  assert.ok(!JSON.stringify(requests).includes('五亿全书'))
+})
+
+test('ignoring one match follows that occurrence, but does not hide a longer replacement at the same offset', async t => {
+  const snapshot = { ...glossary, rules: [...glossary.rules, { from: '米奥林插件', to: 'Miorin Plugin', source: 'global' }] }
+  const { bind, signal, edit, q } = await panel(t, ({ method }) => terms(method, snapshot))
+  bind({})
+  signal('open')
+  edit('米奥林')
+  await t.waitFor(() => assert.ok(q(trigger)))
+  q(trigger).click()
+  await t.waitFor(() => assert.ok(q(inputs)))
+  q('[data-action=glossary-ignore]').click()
+  await t.waitFor(() => assert.ok(!q(trigger)))
+  edit('github 和米奥林')
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '1'))
+  edit('github 和米奥林插件')
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '2'))
+  q(trigger).click()
+  await t.waitFor(() => assert.equal(q('.term-row:last-child input')?.getAttribute('aria-label'), '米奥林插件 → Miorin Plugin'))
+})
+
+test('a native menu command closes the term list and leaves Escape to passage review', async t => {
+  const { bind, signal, edit, q, key } = await panel(t, ({ method }) => method === 'menu' ? { value: 'merge' } : terms(method))
+  bind({})
+  signal('open')
+  edit('米奥林和 A P I。')
+  await t.waitFor(() => assert.ok(q(trigger)))
+  q(trigger).click()
+  await t.waitFor(() => assert.ok(q(inputs)))
+  q('[data-action=more]').click()
+  await t.waitFor(() => assert.ok(q('[data-voice-review]')))
+  assert.ok(!q(trigger) && !q(inputs))
+  assert.equal(key(q('textarea'), 'Escape'), false)
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '1'))
+  assert.ok(!q('[data-voice-review]'))
+  assert.equal(q('textarea').value, '米奥林和 API。')
+})
+
+test('IME owns the draft, rapid edits check one version, Escape dismisses only the review, and reopening revalidates', async t => {
+  let snapshot = glossary
+  const { bind, signal, edit, q, key, requests, window } = await panel(t, ({ method }) => terms(method, snapshot))
+  const area = q('textarea')
+  const count = method => requests.filter(r => r.method === method).length
+  bind({})
+  signal('open')
+  await t.waitFor(() => assert.equal(count('glossary'), 1))
+  area.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }))
+  edit('米奥林')
+  await t.waitFor(() => assert.equal(q('[data-voice-action=start]').disabled, true))
+  assert.equal(key(area, 'Enter', 'keydown', { isComposing: true }), true)
+  key(area, 'Enter', 'keyup')
+  assert.ok(!q(trigger))
+  area.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true }))
+  edit('米奥林和五')
+  edit('米奥林和五亿')
+  edit('米奥林和五亿全书')
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '2'))
+  assert.equal(count('glossary'), 1)
+  assert.equal(count('glossaryVersion'), 1)
+  q(trigger).click()
+  await t.waitFor(() => assert.ok(q(inputs)))
+  assert.equal(count('glossaryVersion'), 2)
+  assert.equal(key(q(inputs), 'Escape'), false)
+  await t.waitFor(() => assert.ok(!q(inputs)))
+  assert.ok(window.document.activeElement === area)
+  assert.equal(count('insert') + count('close'), 0)
+  signal('hide')
+  await t.waitFor(() => assert.ok(!q(trigger)))
+  snapshot = { version: 'two', baseEnabled: false, rules: glossary.rules.slice(1, 2) }
+  bind({ generation: 2 })
+  signal('open')
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '1'))
+  assert.equal(count('glossary'), 2)
+  assert.equal(area.value, '米奥林和五亿全书')
+})
+
+test('late checks cannot replace a changed draft or apply an outdated rule set', async t => {
+  let snapshot = glossary
+  let delay = false
+  const late = Promise.withResolvers()
+  const { bind, signal, edit, q, requests } = await panel(t, ({ method }) => {
+    if (delay && method === 'glossaryVersion') return late.promise
+    return terms(method, snapshot)
+  })
+  bind({})
+  signal('open')
+  edit('github')
+  await t.waitFor(() => assert.ok(q(trigger)))
+  q(trigger).click()
+  await t.waitFor(() => assert.ok(q(inputs)))
+  delay = true
+  q(apply).click()
+  await t.waitFor(() => assert.equal(q(apply).disabled, true))
+  delay = false
+  edit('github 有新内容')
+  await t.waitFor(() => assert.ok(requests.some(r => r.method === 'cancel')))
+  late.resolve({ value: 'one' })
+  await t.waitFor(() => assert.ok(q(trigger)))
+  assert.ok(!q(inputs))
+  q(trigger).click()
+  await t.waitFor(() => assert.ok(q(inputs)))
+  snapshot = { version: 'two', baseEnabled: false, rules: [] }
+  q(apply).click()
+  await t.waitFor(() => assert.ok(q('[data-notice=termsChanged]')))
+  assert.equal(q('textarea').value, 'github 有新内容')
+  assert.ok(!q(trigger) && !q(inputs))
+  assert.equal(q('.send').disabled, false)
+})
+
+test('an absent glossary is quiet and a failed recheck leaves editing and delivery available', async t => {
+  let available = false, failed = false
+  const { bind, signal, edit, q, requests } = await panel(t, ({ method }) => {
+    if (failed && method === 'glossaryVersion') return { error: 'unavailable' }
+    return terms(method, available ? glossary : null)
+  })
+  bind({})
+  signal('open')
+  await t.waitFor(() => assert.ok(requests.some(r => r.method === 'glossary')))
+  assert.ok(!q(trigger) && !q('[data-notice=termsUnavailable]'))
+  available = true
+  edit('github')
+  await t.waitFor(() => assert.ok(q(trigger)))
+  failed = true
+  q(trigger).click()
+  await t.waitFor(() => assert.ok(q('[data-notice=termsUnavailable]')))
+  assert.ok(!q(trigger))
+  assert.equal(q('[data-voice-action=start]').disabled, false)
+  assert.equal(q('textarea').value, 'github')
+  edit('github edited')
+  await t.waitFor(() => assert.ok(!q('[data-notice=termsUnavailable]')))
+  q('.send').click()
+  assert.equal(requests.find(r => r.method === 'insert').params.text, 'github edited')
+})
 
 test('a single-line limit preserves the draft and the same confirmation until line breaks are removed', async t => {
   const { bind, edit, q, requests } = await panel(t, () => {})
@@ -181,11 +373,13 @@ test('desktop dictation and selection use the actual refinement host plan and ke
   const services = createServices({ get: key => ({ connection, speechToText })[key] })
   const call = (method, params = {}) => services(method, params, new AbortController().signal)
   assert.equal((await call('plan'))?.automatic, true)
+  const spoken = { ...glossary, rules: [{ from: '开会', to: '参会', source: 'global' }] }
   const { bind, q, edit, signal } = await panel(t, ({ method, params }) => {
     if (method === 'stop') return { value: Buffer.from(encodeWave(new Float32Array(16000))).toString('base64') }
     if (['catalog', 'transcribe', 'plan', 'postProcess', 'polish'].includes(method)) {
       return call(method, params).then(value => ({ value }))
     }
+    return terms(method, spoken)
   })
   bind({})
   signal('open', { forceDictate: true })
@@ -195,6 +389,11 @@ test('desktop dictation and selection use the actual refinement host plan and ke
   const area = q('textarea')
   await t.waitFor(() => assert.ok(q('[data-voice-action=compare]')))
   assert.equal(area.value, '明天开会')
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '1'))
+  q('[data-voice-action=compare]').click()
+  await t.waitFor(() => assert.ok(q('[data-voice-review]')))
+  assert.ok(!q(trigger))
+  q('[data-voice-action=done]').click()
   saved.preferences.mode = 'manual'
   saved.revision++
   edit('之前嗯，明天开会之后')
@@ -203,8 +402,8 @@ test('desktop dictation and selection use the actual refinement host plan and ke
   area.setSelectionRange(2, 8)
   area.ownerDocument.dispatchEvent(new area.ownerDocument.defaultView.Event('selectionchange'))
   await t.waitFor(() => assert.ok(q('[data-voice-action=selection]')))
-  assert.deepEqual(calls, [{ revision: 7, trigger: 'auto', text: '嗯，明天开会' }])
+  assert.deepEqual(calls, [{ revision: 7, trigger: 'auto', text: '嗯，明天开会', desktop: true }])
   q('[data-voice-action=selection]').click()
   await t.waitFor(() => assert.equal(area.value, '之前明天开会之后'))
-  assert.deepEqual(calls.slice(1), [{ revision: 8, trigger: 'manual', text: '嗯，明天开会', selection: true }])
+  assert.deepEqual(calls.slice(1), [{ revision: 8, trigger: 'manual', text: '嗯，明天开会', selection: true, desktop: true }])
 })

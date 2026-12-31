@@ -4,7 +4,7 @@ import json
 import os
 
 
-QUERIES = ('catalog', 'postProcess', 'plan')
+QUERIES = ('catalog', 'postProcess', 'plan', 'glossary', 'glossaryVersion')
 SERVICES = (*QUERIES, 'transcribe', 'polish')
 MAX_REQUEST = 6 * 1024 * 1024
 MAX_RESPONSE = 2 * 1024 * 1024

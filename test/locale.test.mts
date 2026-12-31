@@ -83,3 +83,16 @@ test('resolveLanguage honors explicit DSH preference over OS fallback and maps u
   assert.equal(labelsFor('zh').title, 'DSH 桌面输入')
   assert.equal(labelsFor('fr').title, 'Saisie de bureau DSH')
 })
+
+test('term controls and the correction step have localized labels without unresolved placeholders', () => {
+  for (const language of ['en', 'zh', 'ja', 'de', 'es', 'fr', 'pt', 'ru'] as const) {
+    const labels = labelsFor(language)
+    for (const key of ['terms', 'applyTerms', 'ignoreTerm', 'termsChanged', 'termsUnavailable',
+      'corrections', 'correctionsTimeout', 'correctionsFailed', 'numerals'] as const) {
+      const label = labels[key]
+      assert.ok(label.trim(), `${language}.${key}`)
+      assert.doesNotMatch(label, /\{\w+\}/, `${language}.${key}`)
+      if (language !== 'en') assert.notEqual(label, labelsFor('en')[key], `${language}.${key}`)
+    }
+  }
+})

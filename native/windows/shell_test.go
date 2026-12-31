@@ -50,10 +50,12 @@ func TestPanelServiceBoundary(t *testing.T) {
 		allowed        bool
 	}{
 		{"catalog", `{}`, true}, {"postProcess", `{}`, true}, {"plan", `{}`, true},
+		{"glossary", `{}`, true}, {"glossaryVersion", `{}`, true},
 		{"polish", `{"text":"选区","revision":0,"trigger":"manual","selection":true}`, true},
 		{"polish", `{"text":"稿","revision":9007199254740991,"trigger":"auto"}`, true},
 		{"transcribe", `{"audioBase64":"AA==","providerId":"local","language":"zh"}`, true},
 		{"catalog", `{"window":1}`, false}, {"plan", `null`, false},
+		{"glossary", `{"text":"private"}`, false}, {"glossaryVersion", `{"workspaceId":"private"}`, false},
 		{"polish", `{"text":"选区","revision":0,"trigger":"manual","draft":"private"}`, false},
 		{"polish", `{"text":"稿","revision":0,"trigger":"manual","selection":{"target":"private"}}`, false},
 		{"polish", `{"text":"稿","revision":9007199254740992,"trigger":"auto"}`, false},

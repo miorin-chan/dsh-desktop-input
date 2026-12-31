@@ -171,17 +171,91 @@ test('only the requested passage crosses the fixed in-process route; no ambient 
   const trace = { original: body.text, output: 'DSH', steps: [], aborted: false }
   plugin.polish = async request => {
     assert.equal(request.headers.get('content-type'), 'application/json')
-    assert.deepEqual(await request.json(), body)
+    assert.deepEqual(await request.json(), { ...body, desktop: true })
     return Response.json({ status: 'polished', text: 'DSH', trace, items: [{ before: 'D S H', after: 'DSH', debug: 'private' }] })
   }
   assert.deepEqual(await call('polish', body), { status: 'polished', text: 'DSH', trace,
     items: [{ before: 'D S H', after: 'DSH' }], termCount: 0, exampleCount: 0 })
   assert.deepEqual(requests.at(-1), ['POST', '/api/dictation-refine/polish'])
   plugin.polish = async request => {
-    assert.deepEqual(await request.json(), { ...body, selection: true })
+    assert.deepEqual(await request.json(), { ...body, selection: true, desktop: true })
     return Response.json({ status: 'polished', text: 'DSH', items: [{ before: 'D S H', after: 'DSH' }] })
   }
   assert.equal((await call('polish', { ...body, selection: true })).status, 'polished')
+})
+
+test('a corrections-only plan stays available without a model, including the default setting', async () => {
+  const { call, state } = setupRefine()
+  const prefs = state.preferences
+  prefs.pipeline.nodes[0].enabled = false
+  const plan = { revision: state.revision, automatic: false, termsEnabled: false, model: 'dictation-corrections' }
+  assert.deepEqual(await call('plan'), plan)
+  prefs.dictationCorrections = false
+  assert.equal(await call('plan'), null)
+  prefs.dictationCorrections = true
+  prefs.mode = 'auto'
+  assert.deepEqual(await call('plan'), { ...plan, automatic: true })
+  prefs.dictationCorrections = 'false'
+  await assert.rejects(call('plan'), /Invalid dictation plan/)
+})
+
+test('global glossary requests contain no input and only expose matcher data and an opaque version', async () => {
+  const calls = []
+  const state = { workspaceId: null, version: '/private/path', baseEnabled: true, examples: ['private'],
+    rules: [{ source: 'global', from: '别名', to: 'Name', path: '/private/path' },
+      { source: 'base', from: '5e全书', to: null, previous: 'old', mixed: true }] }
+  const browserPeer = {}
+  const connection = { browserPeer, createSharedFetchHandler(channel) {
+    assert.equal(channel, '/api')
+    return { async fetch(request, peer) {
+      assert.equal(peer, browserPeer)
+      assert.equal(request.url, 'http://localhost/api/draft-glossary')
+      assert.equal(request.method, 'POST')
+      const body = await request.json()
+      calls.push(body)
+      if (body.action !== 'check') return Response.json(state)
+      return body.version === state.version ? Response.json({ workspaceId: null, version: state.version })
+        : new Response(null, { status: 409 })
+    } }
+  } }
+  const call = bridge({ connection })
+  const first = await call('glossary')
+  assert.match(first.version, /^[a-f0-9]{64}$/)
+  assert.deepEqual(first, { version: first.version, baseEnabled: true, rules: [
+    { source: 'global', from: '别名', to: 'Name' }, { source: 'base', from: '5e全书', to: null, mixed: true },
+  ] })
+  assert.equal(await call('glossaryVersion'), first.version)
+  const scope = { sessionId: '', workspaceId: null }
+  assert.deepEqual(calls, [{ ...scope, action: 'resolve' }, { ...scope, action: 'check', version: state.version }])
+  state.version = 'new'
+  state.rules = []
+  const next = await call('glossaryVersion')
+  assert.notEqual(next, first.version)
+  assert.deepEqual(await call('glossary'), { version: next, baseEnabled: true, rules: [] })
+})
+
+test('missing glossary is optional, invalid scopes and cancelled reads never yield suggestions', async () => {
+  const stop = new AbortController()
+  let reply = () => new Response(null, { status: 404 })
+  const call = bridge({ connection: { createSharedFetchHandler: () => ({ fetch: request => reply(request) }) } })
+  for (const method of ['glossary', 'glossaryVersion']) {
+    assert.equal(await bridge({})(method), null)
+    assert.equal(await call(method), null)
+  }
+  reply = () => new Response(null, { status: 503 })
+  await assert.rejects(call('glossary'), /Glossary unavailable/)
+  const valid = { version: 'v1', workspaceId: null, baseEnabled: true, rules: [] }
+  for (const change of [{ workspaceId: 'local' }, { version: '' }, { baseEnabled: 1 },
+    { rules: [{ source: 'workspace', from: 'a', to: 'A' }] }, { rules: [{ source: 'global', from: 'b', to: true }] }]) {
+    reply = () => Response.json({ ...valid, ...change })
+    await assert.rejects(call('glossary'), /Invalid glossary/)
+  }
+  reply = request => {
+    stop.abort()
+    assert.ok(request.signal.aborted)
+    return Response.json(valid)
+  }
+  await assert.rejects(call('glossary', {}, stop.signal), { name: 'AbortError' })
 })
 
 test('unknown calls, oversized text and unrelated fields never enter the router', async () => {
@@ -189,6 +263,7 @@ test('unknown calls, oversized text and unrelated fields never enter the router'
   for (const [method, params] of [
     ['fetch', {}], ['plan', { url: 'https://example.invalid' }], ['postProcess', { url: 'https://example.invalid' }],
     ['catalog', { sessionId: '1' }],
+    ['glossary', { text: 'private' }], ['glossaryVersion', { workspaceId: null }], ['polish', { ...body, desktop: true }],
     ['polish', { ...body, workspaceId: 'workspace' }], ['polish', { ...body, sessionId: 'active' }],
     ['polish', { ...body, selection: 'yes' }],
     ['polish', { ...body, trigger: 'always' }], ['polish', { ...body, revision: 0.5 }],
@@ -231,6 +306,11 @@ test('preserve the plugin’s conflict, notice and cancellation semantics', asyn
   assert.deepEqual(await call('polish', body), { status: 'stale' })
   plugin.polish = () => Response.json({ status: 'unchanged', text: body.text, skippedAcronyms: true })
   assert.deepEqual(await call('polish', body), { status: 'unchanged', termCount: 0, exampleCount: 0, notice: 'skippedAcronyms' })
+  for (const modelFallback of ['failed', 'timeout']) {
+    plugin.polish = () => Response.json({ status: 'polished', text: 'DSH', modelFallback })
+    assert.deepEqual(await call('polish', body), { status: 'polished', text: 'DSH', items: [], termCount: 0, exampleCount: 0,
+      notice: modelFallback === 'timeout' ? 'correctionsTimeout' : 'correctionsFailed' })
+  }
   const cancel = new AbortController()
   let downstream
   plugin.polish = request => {

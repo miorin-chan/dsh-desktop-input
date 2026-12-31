@@ -75,10 +75,31 @@ button:active:not(:disabled) { opacity: .7; }
 .round { width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--dsw-specific-selector); }
 .send { color: light-dark(#fff, #101e38); background: var(--blue); transition: background-color .1s; }
 .send:hover:not(:disabled) { background: light-dark(#376dd0, #a6c6ff); }
+.terms { gap: 3px; padding: 0 6px; color: var(--blue); font-variant-numeric: tabular-nums; }
+.terms[aria-expanded=true] { background: var(--dsw-specific-selector); }
+[data-glossary] { margin: 4px 12px 0; border-block: 1px solid var(--stroke); font-size: 13px; line-height: 19px; }
+.term-list { max-height: 162px; overflow-y: auto; overscroll-behavior: contain; }
+.term-row, .term-actions, .term-row label { display: flex; align-items: center; gap: 8px; }
+.term-row { padding: 6px 4px; }
+.term-row + .term-row { border-top: 1px solid var(--stroke); }
+.term-row label { flex: 1; min-width: 0; cursor: pointer; }
+.term-row input { flex: none; margin: 0; width: 15px; height: 15px; accent-color: var(--blue); }
+.term-row label span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-row bdi { border-radius: 3px; background: var(--dsw-alias-file-diff-deleted-bg); }
+.term-row bdi + bdi { background: var(--dsw-alias-file-diff-added-bg); font-weight: 500; }
+.term-row small { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term-row small, [data-glossary] button { color: var(--dsw-alias-label-secondary); }
+.term-actions { justify-content: flex-end; flex-wrap: wrap; padding: 5px 4px; border-top: 1px solid var(--stroke); }
+[data-glossary] button { height: auto; min-height: 28px; max-width: 100%; font-size: 12px; overflow-wrap: anywhere; }
+[data-action=glossary-apply]:not(:disabled) { color: var(--blue); background: var(--dsw-specific-selector); font-weight: 500; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); animation: pulse 1.3s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
-@container (width <= 560px) { .tools { gap: 8px; } }
+@container (width <= 560px) {
+  .tools { gap: 8px; flex-wrap: wrap; }
+  .term-row { flex-wrap: wrap; justify-content: flex-end; gap: 2px 6px; }
+  .term-row label { flex-basis: 140px; }
+}
 /* An independent window has no space above its first line. Reserve space below
    the edit for the shared review popover, without moving the underlying text. */
 [popover][role=tooltip] { bottom: clamp(6px, 8vh, 40px) !important; max-height: calc(100vh - 44px); overflow: auto; pointer-events: auto !important; }

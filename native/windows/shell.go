@@ -18,7 +18,7 @@ func supportsPanel(version string) bool {
 }
 
 // WebView2 carries local editor actions as well as service requests. Only
-// these five service shapes can cross the private pipe to DSH.
+// these service shapes can cross the private pipe to DSH.
 const (
 	maxRequest  = 6 << 20
 	maxResponse = 2 << 20
@@ -46,7 +46,7 @@ func (c panelCommand) servicePacket() []byte {
 		return len(value) > 0 && value[0] == '"'
 	}
 	switch c.Method {
-	case "catalog", "plan", "postProcess":
+	case "catalog", "plan", "postProcess", "glossary", "glossaryVersion":
 		if len(fields) != 0 {
 			return nil
 		}

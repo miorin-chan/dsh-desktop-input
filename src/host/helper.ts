@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import type { Logger } from '@deepseek-ai/cordis'
 import type { Target } from '../../platforms/targets.mjs'
 import { isCapabilities, isRequirement, type Capabilities, type HelperFailure } from '../status.ts'
-import type { Services } from './services.js'
+import { isServiceMethod, type Services } from './services.ts'
 
 // A 4 MiB WAV expands to 5.34 MiB in base64. Bound both streams, including incomplete lines.
 const requestLimit = 6 * 1024 * 1024
@@ -137,7 +137,7 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
     }
     if (pending.has(id)) return fail('duplicate request')
     if (!services || pending.size >= maxPending || Object.keys(request).length !== 3
-      || (method !== 'catalog' && method !== 'transcribe' && method !== 'postProcess' && method !== 'plan' && method !== 'polish')
+      || !isServiceMethod(method)
       || !params || typeof params !== 'object' || Array.isArray(params)) return reply(id)
 
     const controller = new AbortController()

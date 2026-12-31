@@ -43,6 +43,7 @@ class HostTest(unittest.TestCase):
         passage = dict(revision=0, trigger='manual', text='selected')
         invalid = [
             ('catalog', {'name': 'private'}), ('postProcess', []), ('plan', {'text': 'private'}),
+            ('glossary', {'text': 'private'}), ('glossaryVersion', {'workspaceId': 'private'}),
             ('transcribe', dict(audio, target='private')), ('transcribe', dict(audio, language={'name': 'private'})),
             ('transcribe', {'providerId': 'local', 'language': 'zh'}),
             ('polish', dict(passage, selection={'text': 'private'})), ('polish', dict(passage, draft='private')),
@@ -56,6 +57,7 @@ class HostTest(unittest.TestCase):
                 self.assertFalse(self.host.outgoing)
                 self.assertFalse(self.host.pending)
         accepted = [('catalog', {}), ('postProcess', {}), ('transcribe', audio), ('polish', passage),
+                    ('glossary', {}), ('glossaryVersion', {}),
                     ('polish', dict(passage, revision=2**53 - 1, trigger='auto', selection=False))]
         for serial, (method, params) in enumerate(accepted, 1):
             self.host.request(serial, method, params)

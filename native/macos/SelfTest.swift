@@ -73,6 +73,12 @@ import WebKit
         case "menu": reply("merge", nil)
         case "plan": reply(["revision": 1, "model": "spaced-acronyms", "automatic": automatic], nil)
         case "postProcess": reply(postProcess, nil)
+        case "glossary":
+            reply(["version": "v1", "baseEnabled": true, "rules": [
+                ["from": "米奥林", "to": "Miorin", "source": "global"],
+                ["from": "五亿全书", "to": "5e全书", "source": "global"],
+            ]], nil)
+        case "glossaryVersion": reply("v1", nil)
         case "transcribe": pending = reply
         case "polish":
             let text = data["text"] as! String
@@ -699,6 +705,23 @@ import WebKit
             guard input.active else { fail("Escape clearing restored draft closed panel") }
             try await act("esc()")
             guard !input.active else { fail("Final Escape on empty draft did not close panel") }
+            // Term review keeps Enter in the panel and adopts checked changes as one undoable edit.
+            delivered.removeAll()
+            input.open()
+            try await act("set('介绍米奥林和五亿全书。')")
+            try await expect("q('[data-action=glossary]')")
+            try await act("click('glossary')")
+            try await expect("document.querySelectorAll('[data-glossary] input[type=checkbox]').length === 2")
+            try await act("enter()")
+            guard input.active && delivered.isEmpty else { fail("Term review sent a draft to the destination") }
+            try await act("document.querySelectorAll('[data-glossary] input').forEach(box => { if (!box.checked) box.click() })")
+            try await expect("!q('[data-action=glossary-apply]').disabled")
+            try await snapshot("terms")
+            try await act("click('glossary-apply')")
+            try await expect("area.value === '介绍Miorin和5e全书。'")
+            try await editShortcut("z")
+            try await expect("area.value === '介绍米奥林和五亿全书。'")
+            input.hide()
             // Hidden controls: explained until insertion is allowed, blocks line breaks, then clears the posted draft
             // without a notice while Command+Z still restores it.
             func configure(_ enabled: Bool) { input.pipe.receive(Data("{\"event\":\"compatInsert\",\"value\":\(enabled)}".utf8)) }

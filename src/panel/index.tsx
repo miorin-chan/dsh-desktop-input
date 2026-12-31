@@ -4,6 +4,7 @@ import { createPassageRefinement, insertTranscript, type DraftRange, type Dictat
 import { currentAutoDictate, currentLabels, currentLanguage, listen, mac, native, runtime, startAutoDictation,
   voiceShortcut, type Destination, type Outcome } from './bridge.js'
 import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
+import { useGlossary } from './glossary.js'
 import { labelsFor, type Language } from './labels.js'
 import { localPlan } from './local.js'
 import css from './panel.css'
@@ -34,6 +35,7 @@ function Composer() {
   const [pendingClose, setPendingClose] = useState(false)
   const submitting = useRef(false)
   const openEpoch = useRef(0)
+  const [session, setSession] = useState<number>()
   const returnKey = useRef<{ generation: number; draft: string } | null>(null)
   const field = () => editor.current!
   const read = () => editor.current?.value ?? ''
@@ -102,6 +104,15 @@ function Composer() {
   const action = state.phase === 'idle' ? state.action : undefined
   const localActive = !!manual && !action && !voice.expanded
   const busy = voice.busy || state.phase === 'review' || action?.kind === 'busy' || manual?.kind === 'busy'
+  const glossary = useGlossary({
+    editor, draft, revision: openEpoch, session, t,
+    paused: composing || sending || pendingClose || busy || voice.expanded || !!manual?.review || !!action?.review,
+    replaceDraft(text) {
+      if (marking.current || submitting.current || read() !== draft) return false
+      hint('')
+      return replace(text, { start: 0, end: draft.length }).kind === 'inserted'
+    },
+  })
   const present = !!draft.trim()
   const destination = compatible ? `${name} · ${t.unconfirmed}` : name
   const ready = singleLine ? t.compatibleReady : t.ready
@@ -110,7 +121,8 @@ function Composer() {
   const notice = multiline ? (compatible ? 'multiline' : 'singleLine') : note
   const canInsert = generation > 0 && !busy && !composing && !sending && present && !multiline
   const compactVoice = voice.expanded && !draft && !editorShown && state.phase !== 'review'
-  const compact = !problem && !notice && !manual?.review && !action?.review && (voice.expanded ? compactVoice : !wrapped)
+  const reviewing = !!manual?.review || !!action?.review || glossary.expanded
+  const compact = !problem && !notice && !glossary.notice && !reviewing && (voice.expanded ? compactVoice : !wrapped)
   const hideEditor = compact && compactVoice
 
   useLayoutEffect(() => {
@@ -132,7 +144,7 @@ function Composer() {
     local.sync()
   }, [draft, local, compact, hideEditor, state.phase, action?.kind])
   useLayoutEffect(() => {
-    if (voice.expanded || problem || notice || manual?.review || action?.review) return
+    if (voice.expanded || problem || notice || glossary.notice || reviewing) return
     const root = card.current!
     const area = field()
     // Measure the same field at its single-row width, including any new selection tools.
@@ -143,7 +155,7 @@ function Composer() {
       const top = area.scrollTop
       root.className = 'compact'
       area.style.height = 'auto'
-      const multiline = area.scrollHeight > 32
+      const multiline = area.scrollHeight > 32 || (root.clientWidth > 0 && area.clientWidth < 100)
       area.style.height = height
       root.className = initial
       area.scrollTop = top
@@ -154,12 +166,13 @@ function Composer() {
     resize.observe(root.querySelector('.activity')!)
     window.addEventListener('resize', measure)
     return () => { resize.disconnect(); window.removeEventListener('resize', measure) }
-  }, [draft, voice.expanded, problem, notice, manual?.review, action?.review, action?.kind, name, compatible, language])
+  }, [draft, voice.expanded, problem, notice, glossary.notice, reviewing, action?.kind, name, compatible, language])
   useLayoutEffect(() => {
     if (voice.expanded || (action && action.kind !== 'selection')) local.clear()
   }, [local, action, voice.expanded])
   const onShortcutRef = useRef<(role: 'toggle' | 'dictation') => void>(() => {})
   onShortcutRef.current = role => {
+    if (glossary.expanded) glossary.close()
     if (role === 'dictation') {
       setPendingClose(false)
       if (state.phase === 'recording') {
@@ -223,7 +236,7 @@ function Composer() {
     const resize = () => {
       // The viewport starts at one row. Use the screen's work area to avoid a height feedback loop.
       const area = field()
-      const available = window.screen.availHeight || 640
+      const available = Math.min(640, window.screen.availHeight ? window.screen.availHeight - 32 : 640)
       const other = root.offsetHeight - area.offsetHeight
       area.style.maxHeight = `${Math.max(36, Math.min(336, available - other))}px`
       void native('size', { height: root.offsetHeight })
@@ -233,6 +246,7 @@ function Composer() {
     window.addEventListener('resize', resize)
     listen(next => { setDestination(next); hint('') }, () => {
       openEpoch.current += 1
+      setSession(undefined)
       setPendingClose(false)
       returnKey.current = null
       const active = current.current
@@ -244,6 +258,8 @@ function Composer() {
       if (current.current.state.phase === 'recording') current.current.cancel()
     }, setLanguage, ({ canDictate, forceDictate }) => {
       const epoch = ++openEpoch.current
+      setSession(epoch)
+      returnKey.current = null
       setPendingClose(false)
       const area = field()
       const end = area.value.length
@@ -276,6 +292,7 @@ function Composer() {
     void local.apply().then(() => { if (local.read()?.kind === 'unchanged') hint('unchanged') })
   }
   async function more() {
+    if (glossary.expanded) glossary.close()
     const command = await native<string>('menu', { paste: t.paste, close: t.close, merge: t.merge,
       ready: `${generation ? ready + ' · ' : ''}${voiceShortcut} ${voice.messages.start}`,
       sample: t.sample, copy: t.copy, empty: !read().trim() })
@@ -326,7 +343,8 @@ function Composer() {
     if (event.key === 'Escape' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
       setPendingClose(false)
     }
-    if (event.key === 'Enter' && event.repeat) {
+    if (event.key === 'Enter' && (event.repeat || (glossary.expanded && event.target === editor.current && !event.shiftKey))) {
+      if (glossary.expanded) returnKey.current = null
       event.preventDefault()
       event.stopPropagation()
     }
@@ -346,6 +364,7 @@ function Composer() {
       event.preventDefault()
       if (event.repeat || sending) return
       setPendingClose(false)
+      if (glossary.expanded) { glossary.close(); return }
       if (manual?.review) { local.review(false); field().focus({ preventScroll: true }); return }
       if (action?.review) { voice.review(false); field().focus({ preventScroll: true }); return }
       if (voice.expanded) {
@@ -395,7 +414,7 @@ function Composer() {
           if (event.key !== 'Enter') return
           const pending = returnKey.current
           returnKey.current = null
-          if (!event.nativeEvent.isComposing && pending?.generation === generation && pending.draft === draft) void submit()
+          if (!glossary.expanded && !event.nativeEvent.isComposing && pending?.generation === generation && pending.draft === draft) void submit()
         }} />
     </div>
     {problem ? <div className="note issue" role="status" data-problem={problem}>
@@ -404,18 +423,21 @@ function Composer() {
       {present && <button onClick={() => void copy(read())}>{t.copy}</button>}
     </div> : notice && <div className="note" role="status" data-notice={notice}>{t[notice]}</div>}
     {(problem || multiline) && copyResult && <div className="note" role="status" data-notice={note}>{t[note]}</div>}
+    {glossary.notice && <div className="note" role="status" data-notice={glossary.notice}>{t[glossary.notice]}</div>}
+    {glossary.review}
     <div className="tools">
       {voice.expanded ? state.phase === 'recording' ? <CaptureRow voice={voice} /> : <VoiceActivity voice={voice} /> : <>
         <button className="round" aria-label={t.more} title={t.more} data-action="more" onMouseDown={e => e.preventDefault()} onClick={more}><Plus size={18} /></button>
         <div className="space" />
         {name && <div className="destination" title={destination}><bdi>{name}</bdi>{compatible && <span>{` · ${t.unconfirmed}`}</span>}</div>}
         <div className="activity">
+          {glossary.trigger}
           <VoiceTrigger voice={localActive ? { ...voice, state: { phase: 'idle', action: manual },
             toggleEdit: local.toggle, review: local.review, apply: local.apply } : voice} />
         </div>
       </>}
       <button className="round send" aria-label={t.insert} title={problem ? t[problem] : `${destination || t.insert} · ${ready}`} data-action="insert"
-        onMouseDown={e => e.preventDefault()} disabled={!canInsert} onClick={submit}><Up size={16} /></button>
+        onMouseDown={e => e.preventDefault()} disabled={!canInsert || glossary.expanded} onClick={submit}><Up size={16} /></button>
     </div>
   </main>
 }

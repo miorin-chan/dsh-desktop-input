@@ -1,6 +1,7 @@
 import { RecordingError, VoiceRuntime, type RefinementOutcome, type SpeechCatalog, type SpeechRemoteResult,
   type VoicePostProcessOptions, type VoiceRecordingHandle, type VoiceRefinement } from '@miorin/dsh-voice-dictation'
 import { voiceMessages } from '@miorin/dsh-voice-dictation/react'
+import type { PanelGlossary } from '../host/glossary.js'
 import { labelsFor, resolveLanguage, type Labels, type Language } from './labels.js'
 import { connectPanel } from './transport.js'
 
@@ -47,6 +48,14 @@ export async function startAutoDictation(eligible: () => boolean, start: () => P
 const { mac, native, reply } = connectPanel(window)
 export { mac, native }
 export const voiceShortcut = mac ? '⇧⌘D' : 'Ctrl+Shift+D'
+
+export function getGlossary(signal: AbortSignal) {
+  return native<PanelGlossary | null>('glossary', {}, signal)
+}
+
+export function glossaryVersion(signal: AbortSignal) {
+  return native<string | null>('glossaryVersion', {}, signal)
+}
 
 // A pending macOS permission sheet may outlive its capture. Tag callbacks by recording.
 let recording = 0
@@ -105,16 +114,30 @@ runtime.setPostProcessPlan(async signal => {
   return prefs
 })
 
+function stepTitle(id: string) {
+  const labels = currentLabels()
+  if (id === 'spaced-acronyms') return labels.merge
+  if (id === 'chinese-numerals') return labels.numerals
+  if (id === 'dictation-corrections') return labels.corrections
+  return id
+}
+
 runtime.setRefinementPlan(async (_, signal) => {
-  const plan = await native<Omit<VoiceRefinement, 'refine'> | null>('plan', {}, signal)
+  const plan = await native<Omit<VoiceRefinement, 'refine' | 'stepTitle'> | null>('plan', {}, signal)
   if (!plan || signal.aborted) return
   return {
-    ...plan, model: plan.model === 'spaced-acronyms' ? currentLabels().merge : plan.model,
+    ...plan, model: stepTitle(plan.model),
+    stepTitle: id => id === 'llm-polish' ? plan.model : stepTitle(id),
     async refine(text, stop, trigger, selection) {
       const result = await native<RefinementOutcome>('polish',
         { text, trigger, revision: plan.revision, ...(selection !== undefined ? { selection } : {}) },
         AbortSignal.any([signal, stop]))
-      if ('notice' in result && result.notice === 'skippedAcronyms') return { ...result, notice: currentLabels().skipped }
+      if ('notice' in result) {
+        if (result.notice === 'skippedAcronyms') return { ...result, notice: currentLabels().skipped }
+        if (result.notice === 'correctionsTimeout' || result.notice === 'correctionsFailed') {
+          return { ...result, notice: currentLabels()[result.notice] }
+        }
+      }
       return result
     },
   }

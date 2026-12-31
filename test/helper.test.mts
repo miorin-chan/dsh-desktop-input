@@ -121,6 +121,8 @@ test('split UTF-8 and bundled lines deliver only the allowed RPCs; cancellation 
       out({ id: 1, method: 'cancel' })
       out({ id: 2, method: 'plan', params: {} })
       out({ id: 7, method: 'postProcess', params: {} })
+      out({ id: 8, method: 'glossary', params: {} })
+      out({ id: 9, method: 'glossaryVersion', params: {} })
       out({ id: 3, method: 'fetch', params: { url: 'private' } })
       out({ id: 4, method: 'transcribe', params: {} })
       out({ id: 5, method: 'catalog', params: {}, url: 'private' })
@@ -128,9 +130,10 @@ test('split UTF-8 and bundled lines deliver only the allowed RPCs; cancellation 
     const replies = []
     require('node:readline').createInterface({input: process.stdin}).on('line', line => {
       replies.push(JSON.parse(line))
-      if (replies.length !== 6) return
+      if (replies.length !== 8) return
       assert.deepEqual(replies.sort((a, b) => a.id - b.id), [
         {id: 1, error: true}, {id: 2, value: null}, {id: 3, error: true}, {id: 4, error: true}, {id: 5, error: true}, {id: 7, value: null},
+        {id: 8, value: null}, {id: 9, value: null},
       ])
       out({ id: 6, method: 'catalog', params: {} })
     })
@@ -146,7 +149,7 @@ test('split UTF-8 and bundled lines deliver only the allowed RPCs; cancellation 
     if (method === 'transcribe') throw new Error('private error')
     return null
   })
-  await t.waitFor(() => assert.deepEqual(methods, ['polish', 'plan', 'postProcess', 'transcribe', 'catalog']))
+  await t.waitFor(() => assert.deepEqual(methods, ['polish', 'plan', 'postProcess', 'glossary', 'glossaryVersion', 'transcribe', 'catalog']))
   await stop()
   assert.equal(aborted, true)
   assert.deepEqual(warnings, [])

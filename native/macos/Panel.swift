@@ -423,6 +423,11 @@ enum TriggerRole: String {
         case "copy" where test == nil:
             if let text = params["text"] as? String { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
         case "menu" where test == nil: reply(menu(params), nil); return
+        case "glossary", "glossaryVersion":
+            guard params.isEmpty else { reply(nil, "invalid"); return }
+            if let test { test.handle(method, params, reply) }
+            else { pipe.request(id: id, method: method, params: params, reply: reply) }
+            return
         case _ where test != nil: test?.handle(method, params, reply); return
         case "start": if let key { start(key, params, reply); return }
         case "stop":

@@ -5,13 +5,20 @@ import {
   encodeWave,
   type RefinementOutcome, type SpeechCatalog, type SpeechProviderView, type SpeechRemoteResult, type SpeechTranscript,
 } from '@miorin/dsh-voice-dictation'
+import { glossaryBridge, type PanelGlossary } from './glossary.ts'
 
 type Params = Record<string, unknown>
 type PostProcess = { smartOmitPeriod: boolean; sentenceSeparator: 'inline' | 'newline' }
 type Plan = { revision: number; model: string; automatic: boolean; termsEnabled: boolean }
 type Passage = { revision: number; trigger: 'manual' | 'auto'; text: string; selection?: boolean }
-type Result = SpeechRemoteResult<SpeechCatalog | SpeechTranscript> | PostProcess | Plan | null | RefinementOutcome
-export type Services = (method: 'catalog' | 'transcribe' | 'postProcess' | 'plan' | 'polish', params: Params, signal: AbortSignal) => Promise<Result>
+type Result = SpeechRemoteResult<SpeechCatalog | SpeechTranscript> | PostProcess | Plan | null | RefinementOutcome | PanelGlossary | string
+const methods = ['catalog', 'transcribe', 'postProcess', 'plan', 'polish', 'glossary', 'glossaryVersion'] as const
+type ServiceMethod = typeof methods[number]
+export type Services = (method: ServiceMethod, params: Params, signal: AbortSignal) => Promise<Result>
+
+export function isServiceMethod(value: unknown): value is ServiceMethod {
+  return methods.some(method => method === value)
+}
 
 // These optional services can be withdrawn and replaced while a recording is in progress.
 type SpeechSpec = { provider: { info: Pick<SpeechProviderView, 'id' | 'location'> }; language: string; audio: Uint8Array }
@@ -143,7 +150,8 @@ async function route(connection: Connection, signal: AbortSignal, body?: Passage
   const page = !body ? 'plan' : 'action' in body ? 'local-models' : 'polish'
   const request = new Request(`http://localhost/api/dictation-refine/${page}`, {
     signal, cache: 'no-store', redirect: 'error',
-    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify('action' in body ? body : { ...body, desktop: true }) }),
   })
   return connection.createSharedFetchHandler('/api').fetch(request, connection.browserPeer)
 }
@@ -153,16 +161,17 @@ async function readPlan(connection: Connection, signal: AbortSignal) {
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`Dictation plan unavailable (${response.status})`)
   const { revision, preferences } = await response.json()
-  const { mode, timeoutMs, smartOmitPeriod, sentenceSeparator, pipeline } = preferences ?? {}
+  const { mode, timeoutMs, smartOmitPeriod, sentenceSeparator, pipeline, dictationCorrections = true } = preferences ?? {}
   const spec = validatePipelineSpec(pipeline)
   if (!spec.ok || !Number.isSafeInteger(revision) || revision < 0 || !['raw', 'manual', 'auto'].includes(mode)
+    || typeof dictationCorrections !== 'boolean'
     || !Number.isInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 15000
     || typeof smartOmitPeriod !== 'boolean' || !['inline', 'newline'].includes(sentenceSeparator)) {
     throw new TypeError('Invalid dictation plan')
   }
   const postProcess: PostProcess = { smartOmitPeriod, sentenceSeparator }
   const steps = spec.value.nodes.filter(node => node.enabled)
-  if (mode === 'raw' || !steps.length) return { postProcess }
+  if (mode === 'raw' || (!steps.length && !dictationCorrections)) return { postProcess }
   const names = steps.flatMap(({ morphismId, config: { target, provider, model, terms } }) => {
     if (morphismId === SPACED_ACRONYMS_ID || morphismId === CHINESE_NUMERALS_ID) return []
     if (morphismId !== 'llm-polish') throw new TypeError('Unknown dictation step')
@@ -173,7 +182,7 @@ async function readPlan(connection: Connection, signal: AbortSignal) {
     if (target === 'provider' && typeof provider === 'string' && provider.trim()) return `${provider} / ${model}`
     throw new TypeError('Invalid dictation provider')
   })
-  const model = (names.length ? names : steps.map(node => node.morphismId)).join(' → ')
+  const model = (names.length ? names : steps.map(node => node.morphismId)).join(' → ') || 'dictation-corrections'
   const plan: Plan = { revision, model, automatic: mode === 'auto', termsEnabled: steps.some(node => node.config.terms === true) }
   return { postProcess, plan, timeoutMs }
 }
@@ -193,7 +202,9 @@ async function polish(connection: Connection, body: Passage, signal: AbortSignal
     if (data?.status === 'timeout' || data?.status === 'cancelled') return { status: data.status }
     if (!['polished', 'unchanged'].includes(data?.status) || typeof data.text !== 'string' || !data.text.trim()) return { status: 'failed' }
     const details = { termCount: count(data.termCount), exampleCount: count(data.exampleCount),
-      ...(data.skippedAcronyms && { notice: 'skippedAcronyms' }) }
+      ...(data.modelFallback === 'timeout' ? { notice: 'correctionsTimeout' }
+        : data.modelFallback === 'failed' ? { notice: 'correctionsFailed' }
+        : data.skippedAcronyms ? { notice: 'skippedAcronyms' } : {}) }
     if (data.text === body.text) return { status: 'unchanged', ...details }
     const items = Array.isArray(data.items) ? data.items.filter((item: Params) =>
       typeof item?.before === 'string' && typeof item.after === 'string').map(({ before, after }: Params) => ({ before, after })) : []
@@ -207,12 +218,16 @@ async function polish(connection: Connection, body: Passage, signal: AbortSignal
 
 export function createServices(ctx: Pick<Context, 'get'>): Services {
   const speech = speechBridge(ctx)
+  const glossary = glossaryBridge()
   return async (method, params, signal) => {
     signal.throwIfAborted()
     if (method === 'catalog' || method === 'transcribe') return speech(method, params, signal)
-    if (method !== 'plan' && method !== 'postProcess' && method !== 'polish') throw new TypeError('Unknown request')
+    if (!isServiceMethod(method)) throw new TypeError('Unknown request')
     const body = method === 'polish' ? passage(params) : exact(params)
     const connection: Connection | undefined = ctx.get('connection')
+    if (method === 'glossary' || method === 'glossaryVersion') {
+      return connection ? glossary(connection, method === 'glossaryVersion', signal) : null
+    }
     const current = connection && await readPlan(connection, signal)
     signal.throwIfAborted()
     if (method === 'postProcess') return current?.postProcess ?? null
