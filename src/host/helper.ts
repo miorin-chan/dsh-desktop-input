@@ -151,8 +151,12 @@ export function startHelper(executable: string, args: string[], log: Pick<Logger
       reply(id, value)
     }
     signal.addEventListener('abort', () => finish(), { once: true })
-    try { void services(method, params, signal).then(finish, () => finish()) }
-    catch { finish() }
+    const reject = () => {
+      if (!signal.aborted && (method === 'plan' || method === 'polish')) log.warn('Dictation %s failed. Check /api/dictation-refine/plan.', method)
+      finish()
+    }
+    try { void services(method, params, signal).then(finish, reject) }
+    catch { reject() }
   }
 
   child.on('error', error => {

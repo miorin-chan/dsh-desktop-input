@@ -272,8 +272,9 @@ Mac 使用 AVFoundation，Windows 使用 WinMM，Linux 使用 GStreamer 和 Puls
 听写润色插件决定是否预热自动模式的本地模型。
 录音无需等待预热，预热失败不阻塞听写。
 
-浮窗通过 `GET /api/dictation-refine/editor-plan` 读取版本 1 的编辑器计划，设置格式和模型编排由听写润色插件解释。
-保留原文时仍取语音后处理选项。接口缺失或版本未知时保留普通听写，不提交润色正文。
+浮窗直接读取 `GET /api/dictation-refine/plan` 的启用步骤。
+保留原文时仍取语音后处理选项。插件缺席时可正常听写。
+计划格式错误时，Host 拒绝请求并记录警告，不提交润色正文。
 每次调用 `POST /api/dictation-refine/polish` 前重新核对计划修订号和自动执行许可。
 仅提交修订号、触发方式、可选的布尔 `selection` 和本次听写或选中的文字。
 浮窗不提供会话或工作区标识。启用参考时，听写润色插件可以使用全局术语和例句。

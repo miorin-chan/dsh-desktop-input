@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { HostConnectionHandle as Connection } from '@deepseek-ai/dsh-client-connection'
+import { CHINESE_NUMERALS_ID, SPACED_ACRONYMS_ID, validatePipelineSpec } from '@miorin/text-morphisms/core'
 import {
   encodeWave,
   type RefinementOutcome, type SpeechCatalog, type SpeechProviderView, type SpeechRemoteResult, type SpeechTranscript,
@@ -87,7 +88,8 @@ function speechBridge(ctx: Pick<Context, 'get'>) {
         selected = target
         if (target) {
           // Overlap model loading with capture. Only the refinement host knows which models are eligible.
-          void wakeRefinement(ctx).catch(() => {})
+          const connection: Connection | undefined = ctx.get('connection')
+          if (connection) void route(connection, AbortSignal.timeout(3000), { action: 'wake' }).catch(() => {})
           const provider = current.providers.find(p => p.id === target.providerId)
           if (provider?.location === 'host-local' && provider.preparation.phase === 'standby') {
             try {
@@ -136,39 +138,44 @@ function passage(params: Params): Passage {
 }
 
 // Only fixed in-process operations. No network fallback, ambient session or workspace.
-type Operation = { page: 'editor-plan' } | { page: 'polish'; body: Passage } | { page: 'local-models'; body: { action: 'wake' } }
-function route(connection: Connection, signal: AbortSignal, operation: Operation) {
+async function route(connection: Connection, signal: AbortSignal, body?: Passage | { action: 'wake' }) {
   signal.throwIfAborted()
-  const request = new Request(`http://localhost/api/dictation-refine/${operation.page}`, {
+  const page = !body ? 'plan' : 'action' in body ? 'local-models' : 'polish'
+  const request = new Request(`http://localhost/api/dictation-refine/${page}`, {
     signal, cache: 'no-store', redirect: 'error',
-    ...('body' in operation && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(operation.body) }),
+    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
   return connection.createSharedFetchHandler('/api').fetch(request, connection.browserPeer)
 }
 
-async function wakeRefinement(ctx: Pick<Context, 'get'>) {
-  const connection: Connection | undefined = ctx.get('connection')
-  if (connection) await route(connection, AbortSignal.timeout(3000), { page: 'local-models', body: { action: 'wake' } })
-}
-
-async function readEditorPlan(connection: Connection, signal: AbortSignal) {
-  const response = await route(connection, AbortSignal.any([signal, AbortSignal.timeout(2000)]), { page: 'editor-plan' })
-  if (!response.ok) return null
-  const data = await response.json()
-  if (data?.version !== 1) return null
-  const { smartOmitPeriod, sentenceSeparator } = data.postProcess ?? {}
-  if (typeof smartOmitPeriod !== 'boolean' || (sentenceSeparator !== 'inline' && sentenceSeparator !== 'newline')) return null
+async function readPlan(connection: Connection, signal: AbortSignal) {
+  const response = await route(connection, AbortSignal.any([signal, AbortSignal.timeout(2000)]))
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`Dictation plan unavailable (${response.status})`)
+  const { revision, preferences } = await response.json()
+  const { mode, timeoutMs, smartOmitPeriod, sentenceSeparator, pipeline } = preferences ?? {}
+  const spec = validatePipelineSpec(pipeline)
+  if (!spec.ok || !Number.isSafeInteger(revision) || revision < 0 || !['raw', 'manual', 'auto'].includes(mode)
+    || !Number.isInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 15000
+    || typeof smartOmitPeriod !== 'boolean' || !['inline', 'newline'].includes(sentenceSeparator)) {
+    throw new TypeError('Invalid dictation plan')
+  }
   const postProcess: PostProcess = { smartOmitPeriod, sentenceSeparator }
-  return { postProcess, refinement: parseRefinement(data.refinement) }
-}
-
-function parseRefinement(value: unknown) {
-  if (!value || typeof value !== 'object') return null
-  const { revision, automatic, model, termsEnabled, timeoutMs } = value as Params
-  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0
-    || typeof automatic !== 'boolean' || typeof model !== 'string' || !model.trim() || typeof termsEnabled !== 'boolean'
-    || typeof timeoutMs !== 'number' || !Number.isInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 15000) return null
-  return { plan: { revision, model, automatic, termsEnabled }, timeoutMs }
+  const steps = spec.value.nodes.filter(node => node.enabled)
+  if (mode === 'raw' || !steps.length) return { postProcess }
+  const names = steps.flatMap(({ morphismId, config: { target, provider, model, terms } }) => {
+    if (morphismId === SPACED_ACRONYMS_ID || morphismId === CHINESE_NUMERALS_ID) return []
+    if (morphismId !== 'llm-polish') throw new TypeError('Unknown dictation step')
+    if (typeof terms !== 'boolean') throw new TypeError('Invalid dictation terms setting')
+    if (target === 'apple') return 'Apple Intelligence'
+    if (typeof model !== 'string' || !model.trim()) throw new TypeError('Invalid dictation model')
+    if (target === 'local') return model
+    if (target === 'provider' && typeof provider === 'string' && provider.trim()) return `${provider} / ${model}`
+    throw new TypeError('Invalid dictation provider')
+  })
+  const model = (names.length ? names : steps.map(node => node.morphismId)).join(' → ')
+  const plan: Plan = { revision, model, automatic: mode === 'auto', termsEnabled: steps.some(node => node.config.terms === true) }
+  return { postProcess, plan, timeoutMs }
 }
 
 function count(value: unknown) {
@@ -179,7 +186,7 @@ async function polish(connection: Connection, body: Passage, signal: AbortSignal
   const timeout = AbortSignal.timeout(timeoutMs + 500)
   const stop = AbortSignal.any([signal, timeout])
   try {
-    const response = await route(connection, stop, { page: 'polish', body })
+    const response = await route(connection, stop, body)
     if (response.status === 409) return { status: 'stale' }
     const data = response.ok && await response.json()
     stop.throwIfAborted()
@@ -206,12 +213,11 @@ export function createServices(ctx: Pick<Context, 'get'>): Services {
     if (method !== 'plan' && method !== 'postProcess' && method !== 'polish') throw new TypeError('Unknown request')
     const body = method === 'polish' ? passage(params) : exact(params)
     const connection: Connection | undefined = ctx.get('connection')
-    const editor = connection && await readEditorPlan(connection, signal).catch(() => null)
+    const current = connection && await readPlan(connection, signal)
     signal.throwIfAborted()
-    if (method === 'postProcess') return editor?.postProcess ?? null
-    const current = editor?.refinement
+    if (method === 'postProcess') return current?.postProcess ?? null
     if (!body) return current?.plan ?? null
-    if (!connection || !current || current.plan.revision !== body.revision || (body.trigger === 'auto' && !current.plan.automatic)) {
+    if (!connection || !current?.plan || current.plan.revision !== body.revision || (body.trigger === 'auto' && !current.plan.automatic)) {
       return { status: 'stale' }
     }
     return polish(connection, body, signal, current.timeoutMs)

@@ -105,7 +105,7 @@ A conflict or failure keeps the draft available.
 
 Dictation uses your DSH speech provider and language.
 Allow microphone access on first use. Cloud recognition asks for confirmation before recording.
-Enable manual or automatic refinement in **Dictation refinement** with support for `editor-plan` v1.
+Enable manual or automatic refinement in **Dictation refinement**.
 Automatic mode starts warming local models as recording begins.
 Use the sparkle button on a transcript or a selection.
 Click a highlight to undo or restore one change, the curved arrow to switch passages or the checkmark to finish.
