@@ -3,6 +3,7 @@
 - [产品设计](../DESIGN.md)记录目标体验与成功标准。
 - [使用说明](../README.zh.md)介绍配置与操作，[项目约定](../AGENTS.md)记录开发与验证规则。
 - [按平台交付](#按平台交付)说明主包与原生组件的分工、加载过程和发布顺序。
+- [浮窗术语校对](#浮窗术语校对)与[听写和润色](#听写和润色)说明全局词库的查询方式与正文传递范围。
 - [Windows 上屏实验](#windows-上屏实验)说明 WebView2 的运行条件、可写控件和实机测试。
 - [Linux 上屏实验](#linux-上屏实验)说明系统依赖、X11 与 Wayland 的入口以及 GTK 输入框验证。
 
@@ -255,6 +256,29 @@ DSH 和 Electron 应用确定会公开控件，只是可能来不及，因此不
 收到 `inserted` 时直接重置正文。
 运行中关闭开关会立即撤回已捕获的 `window` 目标。
 
+## 浮窗术语校对
+
+浮窗按[全局范围](../DESIGN.md#随手使用全局术语)校对。
+面板通过原生进程发出两种只读请求，参数均为 `{}`。
+Host 在进程内调用 `POST /api/draft-glossary`，固定传 `sessionId: ''` 和 `workspaceId: null`。
+面板不指定会话、工作区或路径，也不把草稿、选区或目标应用信息交给 Host 做匹配。
+
+| 原生请求 | 面板接口 | 返回值 |
+| --- | --- | --- |
+| `glossary` | `getGlossary(signal)` | `{ version, rules, baseEnabled }`，`rules` 为 `@miorin/text-morphisms/glossary` 的 `EffectiveRule[]` |
+| `glossaryVersion` | `glossaryVersion(signal)` | 当前版本字符串，用于采用前复核 |
+
+Host 用 `resolve` 读取规则，只转发 `base` 和 `global` 两类规则的匹配字段。
+原始版本含来源路径，Host 将其转换为不含路径的版本标识。
+复核时优先以原始版本调用 `check`，没有缓存版本或返回 `409` 时重新调用 `resolve`。
+未接入词库时两个查询都返回 `null`。
+
+面板在本地匹配，按原文位置处理忽略和勾选。
+打开建议列表和点「应用所选」时，面板都会复核草稿和词库版本，任一变化都要重新生成建议。
+查询失败或词库停用时清除旧建议，不能用缓存结果改写草稿。
+输入法组词和听写审阅优先处理键盘操作。
+词库缺席或原生组件不支持查询时，面板仍能编辑、听写和上屏。
+
 ## 听写和润色
 
 点击麦克风后读取 DSH 的语音服务与语言。云端识别先显示服务名和数据用途，确认后再申请系统权限。
@@ -269,15 +293,20 @@ Mac 使用 AVFoundation，Windows 使用 WinMM，Linux 使用 GStreamer 和 Puls
 转写前核对录音时与当前的服务、处理位置、语言和 WAV 格式。
 服务变化时不改投其他识别器。
 开始录音查询目录时，Host 还会通过进程内的 `POST /api/dictation-refine/local-models` 发出固定的 `wake` 操作。
-听写润色插件决定是否预热自动模式的本地模型。
+口述润色插件决定是否预热自动模式的本地模型。
 录音无需等待预热，预热失败不阻塞听写。
 
-浮窗直接读取 `GET /api/dictation-refine/plan` 的启用步骤。
+Host 通过 `GET /api/dictation-refine/plan` 读取启用步骤和个人听写纠错开关。
+手动或自动模式下，单独开启个人听写纠错也能取得计划。
 保留原文时仍取语音后处理选项。插件缺席时可正常听写。
 计划格式错误时，Host 拒绝请求并记录警告，不提交润色正文。
 每次调用 `POST /api/dictation-refine/polish` 前重新核对计划修订号和自动执行许可。
-仅提交修订号、触发方式、可选的布尔 `selection` 和本次听写或选中的文字。
-浮窗不提供会话或工作区标识。启用参考时，听写润色插件可以使用全局术语和例句。
+
+面板只提交修订号、触发方式、可选的布尔 `selection` 和本次听写或选中的文字。
+桌面输入 Host 固定加上 `desktop: true`，省略 `sessionId` 和 `workspaceId`。
+口述润色只为新听写按偏好请求桌面纠错，选区润色跳过纠错。
+模型步骤按各自的参考设置使用命中的全局术语和动态例句。
+桌面不使用工作区随附词，固定句仅按相关性检索。
 向本机应用写入定稿不经过 Host。
 
 ## 验证范围
@@ -287,6 +316,12 @@ Mac 使用 AVFoundation，Windows 使用 WinMM，Linux 使用 GStreamer 和 Puls
 同级目录中已有构建好的听写润色插件时，浮窗测试自动联测两个插件。
 单独检出时，运行 `DICTATION_REFINE_DIR=/path/to/dsh-dictation-refine node --test test/panel.test.mts` 可强制联测。
 该测试用合成录音和推理替身，检查录音前预热、自动回填、选区只传所选文字以及保留前后文。
+
+同级目录还有构建好的草稿术语校对插件时，`test/glossary-integration.test.mts` 将三个插件接在一起。
+也可用 `DICTATION_GLOSSARY_DIR` 和 `DICTATION_REFINE_DIR` 指定这两个构建目录。
+测试用临时词库核对未确认时可见建议、确认后的双来源纠错、只提示例外、原文轨迹和撤回后的版本变化。
+模型超时或失败时，浮窗保留已完成的本地纠错并说明原因。
+
 在目标系统验收离线包时，先在源码根目录运行 `pnpm install --frozen-lockfile --ignore-scripts`。
 将环境变量 `DSH_INPUT_TEST_BUNDLE` 设为解压后的 `desktop-input` 目录的绝对路径，再从源码根目录运行以下命令。
 测试将插件链接到临时配置，检查 Web 不启动、桌面能就绪、切换快捷键不重启、停用与退出后进程消失。
@@ -296,6 +331,7 @@ node --test --test-name-pattern='desktop disable|Web profile loads' test/host.te
 ```
 
 macOS 自测使用静音采样缓冲、模拟电平和服务回复，驱动实际 WebKit 界面，并用真实的 AppKit 窗口验证「未公开控件」的判断。
+词库场景核对两处术语、审阅时按回车不会上屏，以及一次 ⌘Z 可撤销整批应用。
 给 `bin/darwin-arm64/bin/desktop-input "$PWD/bin/panel.js" --self-test` 设置 `DSH_INPUT_TEST_OUTPUT` 为已有的空目录，
 可导出明暗截图与电平变化帧。
 跨应用验收应覆盖原位插入、选区替换、焦点返回、切换应用、快捷键冲突、权限拒绝和不支持的编辑控件。

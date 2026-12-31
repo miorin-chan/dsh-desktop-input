@@ -88,6 +88,29 @@ Check the field afterwards. If nothing arrived, reopen the editor and press Comm
 Terminals and developer tools are excluded.
 To disable this behavior, turn off **Insert even when the text field can't be detected** on the plugin detail page.
 
+## Review terms before inserting
+
+Enable **Draft glossary** to check terms as you type, paste or dictate.
+The floating editor uses the base glossary when enabled and all globally shared folders in this profile.
+To include a project, click **Manage** under **Workspace glossaries**,
+choose **Share globally** for its folder and confirm.
+You can then check several projects in one sentence without choosing a workspace in the editor.
+The destination app and your latest chat have no effect on which glossaries apply.
+
+With the base glossary on, type `github`.
+Click the **Term suggestions** count in the toolbar to see `github → GitHub` in context.
+Capitalization fixes and standard acronym merges are preselected.
+Choose aliases individually.
+Click **Apply selected** to apply the checked changes or **Ignore once** to skip one occurrence.
+Ctrl+Z (Command+Z on Mac) undoes a batch in one step.
+
+Use ↑ and ↓ to move between checkboxes, Enter or Space to toggle one, and Tab to reach the buttons.
+Esc closes the suggestions and returns focus to the draft.
+
+The editor checks the draft locally without sending it to the DSH host or a model.
+If the draft or glossary changes, or the editor cannot verify the glossary, it discards the old suggestions.
+You can still edit, dictate and insert text when the glossary is unavailable.
+
 ## Dictation and refinement
 
 In a supported field, the dictation shortcut opens the editor and starts recording.
@@ -105,14 +128,23 @@ A conflict or failure keeps the draft available.
 
 Dictation uses your DSH speech provider and language.
 Allow microphone access on first use. Cloud recognition asks for confirmation before recording.
-Enable manual or automatic refinement in **Dictation refinement**.
-Automatic mode starts warming local models as recording begins.
+Choose **Manual** or **Auto** in **Dictation refinement**.
+Auto mode starts warming local models as recording begins.
 Use the sparkle button on a transcript or a selection.
 Click a highlight to undo or restore one change, the curved arrow to switch passages or the checkmark to finish.
+
+To correct recurring recognition errors, keep **Personal dictation corrections** on in **Dictation refinement**.
+Under **Draft glossary → Desktop dictation corrections**, click **Review and enable**.
+Check the shared folders and corrections, mark ambiguous terms **Suggest only**, then click **Confirm and enable**.
+Once confirmed, changes to shared sources apply to new dictation.
+**Original** mode and selection refinement skip these corrections.
+
 Cloud recognition sends the recording to the provider.
-Model refinement sends the dictated passage or selected text.
-Both may incur charges. The editor supplies no session or workspace identifier.
-Global terms and examples can be used when enabled.
+Model refinement sends the dictated passage or selection as it reaches that step, including any earlier corrections.
+Both may incur charges.
+Each model step receives extra terms or examples only if you enable the corresponding references.
+Desktop input supplies only matching global terms and relevant examples, without session or workspace IDs.
+Reviewing terms and applying personal corrections require no model.
 
 ## Development checks
 
