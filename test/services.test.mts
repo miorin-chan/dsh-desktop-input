@@ -136,8 +136,8 @@ test('catalog prewarms only standby host-local providers and ignores prepare fai
 function setupRefine() {
   const requests = []
   const browserPeer = {}
-  const preferences = { mode: 'manual', target: 'provider', provider: 'test', model: 'engine', timeoutMs: 3000, terms: false, useExamples: false }
-  const state = { revision: 7, preferences }
+  const state = { version: 1, postProcess: { smartOmitPeriod: false, sentenceSeparator: 'inline' },
+    refinement: { revision: 7, automatic: false, model: 'test / engine', timeoutMs: 3000, termsEnabled: false } }
   const plugin = {
     plan: () => Response.json(state),
     polish: () => Response.json({ status: 'polished', text: 'DSH', items: [{ before: 'D S H', after: 'DSH' }] }),
@@ -152,14 +152,14 @@ function setupRefine() {
           const { pathname, search } = new URL(request.url)
           assert.equal(search, '')
           requests.push([request.method, pathname])
-          if (pathname === '/api/dictation-refine/plan') return plugin.plan()
+          if (pathname === '/api/dictation-refine/editor-plan') return plugin.plan()
           assert.equal(pathname, '/api/dictation-refine/polish')
           return plugin.polish(request)
         },
       }
     },
   }
-  const body = { revision: state.revision, trigger: 'manual', text: 'D S H' }
+  const body = { revision: state.refinement.revision, trigger: 'manual', text: 'D S H' }
   return { call: bridge({ connection }), state, plugin, requests, body }
 }
 
@@ -204,19 +204,34 @@ test('missing services, raw mode, manual-only trigger or changed plan do not sub
   assert.equal((await missing('catalog')).ok, false)
   const { call, requests, body, state } = setupRefine()
   assert.equal((await call('polish', { ...body, trigger: 'auto' })).status, 'stale')
-  state.revision++
+  state.refinement.revision++
   assert.equal((await call('polish', body)).status, 'stale')
-  state.preferences.mode = 'raw'
-  state.preferences.smartOmitPeriod = true
-  state.preferences.sentenceSeparator = 'newline'
+  state.refinement = null
+  state.postProcess = { smartOmitPeriod: true, sentenceSeparator: 'newline' }
   assert.deepEqual(await call('postProcess'), { smartOmitPeriod: true, sentenceSeparator: 'newline' })
   assert.equal(await call('plan'), null)
   assert.equal(requests.some(([method]) => method === 'POST'), false)
 })
 
+test('an unsupported or incomplete plan never authorizes a passage', async () => {
+  const { call, requests, body, state } = setupRefine()
+  const valid = state.refinement
+  for (const patch of [{ revision: -1 }, { automatic: 'false' }, { model: '' }, { termsEnabled: null }, { timeoutMs: 0 }]) {
+    state.refinement = { ...valid, ...patch }
+    assert.equal(await call('plan'), null)
+    assert.deepEqual(await call('polish', body), { status: 'stale' })
+  }
+  state.refinement = valid
+  state.version++
+  assert.equal(await call('postProcess'), null)
+  assert.equal(await call('plan'), null)
+  assert.deepEqual(await call('polish', body), { status: 'stale' })
+  assert.ok(requests.every(([method]) => method === 'GET'))
+})
+
 test('preserve the plugin’s conflict, notice and cancellation semantics', async () => {
   const { call, plugin, body, state } = setupRefine()
-  state.preferences.mode = 'auto'
+  state.refinement.automatic = true
   body.trigger = 'auto'
   plugin.polish = () => new Response(null, { status: 409 })
   assert.deepEqual(await call('polish', body), { status: 'stale' })

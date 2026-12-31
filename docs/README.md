@@ -268,16 +268,24 @@ Mac 使用 AVFoundation，Windows 使用 WinMM，Linux 使用 GStreamer 和 Puls
 查询 `catalog` 时，若所选 `host-local` 识别器处于 `standby`，Host 尽力而为地调用可选的 `prepare` 预热。
 转写前核对录音时与当前的服务、处理位置、语言和 WAV 格式。
 服务变化时不改投其他识别器。
-`postProcess` 通过进程内的 `/api/dictation-refine/plan` 读取语音输入后处理选项（保留原文时同样生效）。
-润色通过进程内的 `/api/dictation-refine/plan` 和 `/api/dictation-refine/polish` 使用现有插件，
-只提交版本、触发方式、可选的布尔 `selection`（用于选区润色）和本次听写或选中的文字。
-没有会话或工作区标识，模型不附带个人术语与例句。未启用润色时仍能转写和编辑。
+开始录音查询目录时，Host 还会通过进程内的 `POST /api/dictation-refine/local-models` 发出固定的 `wake` 操作。
+听写润色插件决定是否预热自动模式的本地模型。
+录音无需等待预热，预热失败不阻塞听写。
+
+浮窗通过 `GET /api/dictation-refine/editor-plan` 读取版本 1 的编辑器计划，设置格式和模型编排由听写润色插件解释。
+保留原文时仍取语音后处理选项。接口缺失或版本未知时保留普通听写，不提交润色正文。
+每次调用 `POST /api/dictation-refine/polish` 前重新核对计划修订号和自动执行许可。
+仅提交修订号、触发方式、可选的布尔 `selection` 和本次听写或选中的文字。
+浮窗不提供会话或工作区标识。启用参考时，听写润色插件可以使用全局术语和例句。
 向本机应用写入定稿不经过 Host。
 
 ## 验证范围
 
 `npm test` 在一次性目录用 DSH Loader 加载插件真实补丁，验证 Web 和桌面分支、
 进程启停、管道取消、识别器变化与润色请求边界。
+同级目录中已有构建好的听写润色插件时，浮窗测试自动联测两个插件。
+单独检出时，运行 `DICTATION_REFINE_DIR=/path/to/dsh-dictation-refine node --test test/panel.test.mts` 可强制联测。
+该测试用合成录音和推理替身，检查录音前预热、自动回填、选区只传所选文字以及保留前后文。
 在目标系统验收离线包时，先在源码根目录运行 `pnpm install --frozen-lockfile --ignore-scripts`。
 将环境变量 `DSH_INPUT_TEST_BUNDLE` 设为解压后的 `desktop-input` 目录的绝对路径，再从源码根目录运行以下命令。
 测试将插件链接到临时配置，检查 Web 不启动、桌面能就绪、切换快捷键不重启、停用与退出后进程消失。

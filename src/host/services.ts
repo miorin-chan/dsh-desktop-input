@@ -86,6 +86,8 @@ function speechBridge(ctx: Pick<Context, 'get'>) {
       if (method === 'catalog') {
         selected = target
         if (target) {
+          // Overlap model loading with capture. Only the refinement host knows which models are eligible.
+          void wakeRefinement(ctx).catch(() => {})
           const provider = current.providers.find(p => p.id === target.providerId)
           if (provider?.location === 'host-local' && provider.preparation.phase === 'standby') {
             try {
@@ -133,40 +135,40 @@ function passage(params: Params): Passage {
   return typeof selection === 'boolean' ? { revision, trigger, text, selection } : { revision, trigger, text }
 }
 
-// Only these two in-process routes are reachable. No network fallback, ambient session or workspace.
-function route(connection: Connection, signal: AbortSignal, body?: Passage) {
+// Only fixed in-process operations. No network fallback, ambient session or workspace.
+type Operation = { page: 'editor-plan' } | { page: 'polish'; body: Passage } | { page: 'local-models'; body: { action: 'wake' } }
+function route(connection: Connection, signal: AbortSignal, operation: Operation) {
   signal.throwIfAborted()
-  const request = new Request(`http://localhost/api/dictation-refine/${body ? 'polish' : 'plan'}`, {
+  const request = new Request(`http://localhost/api/dictation-refine/${operation.page}`, {
     signal, cache: 'no-store', redirect: 'error',
-    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    ...('body' in operation && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(operation.body) }),
   })
   return connection.createSharedFetchHandler('/api').fetch(request, connection.browserPeer)
 }
 
-async function readPostProcess(connection: Connection, signal: AbortSignal): Promise<PostProcess | null> {
-  const response = await route(connection, AbortSignal.any([signal, AbortSignal.timeout(2000)]))
-  if (!response.ok) return null
-  const { revision, preferences: prefs } = await response.json()
-  if (!Number.isSafeInteger(revision) || revision < 0 || !prefs || typeof prefs !== 'object') return null
-  return {
-    smartOmitPeriod: prefs.smartOmitPeriod === true,
-    sentenceSeparator: prefs.sentenceSeparator === 'newline' ? 'newline' : 'inline',
-  }
+async function wakeRefinement(ctx: Pick<Context, 'get'>) {
+  const connection: Connection | undefined = ctx.get('connection')
+  if (connection) await route(connection, AbortSignal.timeout(3000), { page: 'local-models', body: { action: 'wake' } })
 }
 
-async function readPlan(connection: Connection, signal: AbortSignal) {
-  const response = await route(connection, AbortSignal.any([signal, AbortSignal.timeout(2000)]))
+async function readEditorPlan(connection: Connection, signal: AbortSignal) {
+  const response = await route(connection, AbortSignal.any([signal, AbortSignal.timeout(2000)]), { page: 'editor-plan' })
   if (!response.ok) return null
-  const { revision, preferences: prefs } = await response.json()
-  if (!Number.isSafeInteger(revision) || revision < 0 || !prefs || !['auto', 'manual'].includes(prefs.mode)
-    || typeof prefs.terms !== 'boolean' || !Number.isSafeInteger(prefs.timeoutMs) || prefs.timeoutMs < 500 || prefs.timeoutMs > 15000) return null
-  const steps = prefs.pipeline?.nodes?.filter((node: Params) => node.enabled).map((node: Params) => node.morphismId)
-  const model = steps && !steps.includes('llm-polish') ? steps.join(' → ')
-    : prefs.target === 'apple' ? 'Apple Intelligence' : prefs.target === 'local' ? prefs.model
-    : prefs.target === 'provider' && prefs.provider && prefs.model ? `${prefs.provider} / ${prefs.model}` : undefined
-  if (typeof model !== 'string' || !model) return null
-  const plan: Plan = { revision, model, automatic: prefs.mode === 'auto', termsEnabled: prefs.terms }
-  return { plan, timeoutMs: prefs.timeoutMs as number }
+  const data = await response.json()
+  if (data?.version !== 1) return null
+  const { smartOmitPeriod, sentenceSeparator } = data.postProcess ?? {}
+  if (typeof smartOmitPeriod !== 'boolean' || (sentenceSeparator !== 'inline' && sentenceSeparator !== 'newline')) return null
+  const postProcess: PostProcess = { smartOmitPeriod, sentenceSeparator }
+  return { postProcess, refinement: parseRefinement(data.refinement) }
+}
+
+function parseRefinement(value: unknown) {
+  if (!value || typeof value !== 'object') return null
+  const { revision, automatic, model, termsEnabled, timeoutMs } = value as Params
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0
+    || typeof automatic !== 'boolean' || typeof model !== 'string' || !model.trim() || typeof termsEnabled !== 'boolean'
+    || typeof timeoutMs !== 'number' || !Number.isInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 15000) return null
+  return { plan: { revision, model, automatic, termsEnabled }, timeoutMs }
 }
 
 function count(value: unknown) {
@@ -177,7 +179,7 @@ async function polish(connection: Connection, body: Passage, signal: AbortSignal
   const timeout = AbortSignal.timeout(timeoutMs + 500)
   const stop = AbortSignal.any([signal, timeout])
   try {
-    const response = await route(connection, stop, body)
+    const response = await route(connection, stop, { page: 'polish', body })
     if (response.status === 409) return { status: 'stale' }
     const data = response.ok && await response.json()
     stop.throwIfAborted()
@@ -201,18 +203,13 @@ export function createServices(ctx: Pick<Context, 'get'>): Services {
   return async (method, params, signal) => {
     signal.throwIfAborted()
     if (method === 'catalog' || method === 'transcribe') return speech(method, params, signal)
-    if (method === 'postProcess') {
-      exact(params)
-      const connection: Connection | undefined = ctx.get('connection')
-      const prefs = connection ? await readPostProcess(connection, signal).catch(() => null) : null
-      signal.throwIfAborted()
-      return prefs
-    }
-    if (method !== 'plan' && method !== 'polish') throw new TypeError('Unknown request')
+    if (method !== 'plan' && method !== 'postProcess' && method !== 'polish') throw new TypeError('Unknown request')
     const body = method === 'polish' ? passage(params) : exact(params)
     const connection: Connection | undefined = ctx.get('connection')
-    const current = connection && await readPlan(connection, signal).catch(() => null)
+    const editor = connection && await readEditorPlan(connection, signal).catch(() => null)
     signal.throwIfAborted()
+    if (method === 'postProcess') return editor?.postProcess ?? null
+    const current = editor?.refinement
     if (!body) return current?.plan ?? null
     if (!connection || !current || current.plan.revision !== body.revision || (body.trigger === 'auto' && !current.plan.automatic)) {
       return { status: 'stale' }
