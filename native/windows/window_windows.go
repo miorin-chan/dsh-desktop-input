@@ -146,8 +146,8 @@ func (p *panel) confirm(cloud, detail string) bool {
 
 func (p *panel) menu(data json.RawMessage) string {
 	var args struct {
-		Empty                                    bool
-		Paste, Merge, Sample, Copy, Ready, Close string
+		Empty                               bool
+		Paste, Sample, Copy, Ready, Close string
 	}
 	if json.Unmarshal(data, &args) != nil || !p.foreground() {
 		return ""
@@ -158,10 +158,15 @@ func (p *panel) menu(data json.RawMessage) string {
 	}
 	defer user32.NewProc("DestroyMenu").Call(menu)
 	appendItem := user32.NewProc("AppendMenuW")
-	items := []struct{ key, label string }{{"paste", args.Paste}, {"merge", args.Merge}, {"copy", args.Copy}, {"ready", args.Ready}, {"close", args.Close}}
+	items := []struct{ key, label string }{{"paste", args.Paste}}
 	if args.Empty {
-		items[1].key, items[1].label = "sample", args.Sample
+		items = append(items, struct{ key, label string }{"sample", args.Sample})
 	}
+	items = append(items,
+		struct{ key, label string }{"copy", args.Copy},
+		struct{ key, label string }{"ready", args.Ready},
+		struct{ key, label string }{"close", args.Close},
+	)
 	for i, entry := range items {
 		if entry.key == "ready" || entry.key == "close" {
 			appendItem.Call(menu, 0x800, 0, 0) // MF_SEPARATOR

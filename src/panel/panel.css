@@ -75,30 +75,6 @@ button:active:not(:disabled) { opacity: .7; }
 .round { width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--dsw-specific-selector); }
 .send { color: light-dark(#fff, #101e38); background: var(--blue); transition: background-color .1s; }
 .send:hover:not(:disabled) { background: light-dark(#376dd0, #a6c6ff); }
-.terms { gap: 3px; padding: 0 6px; color: var(--blue); font-variant-numeric: tabular-nums; }
-.terms[aria-expanded=true] { background: var(--dsw-specific-selector); }
-/* Keep the original control mounted so writing back creates one native undo step. */
-.editor.reviewing { position: absolute; inset-inline: 0; height: 0; overflow: hidden; opacity: 0; pointer-events: none; }
-[data-glossary] {
-  --tm-added: var(--dsw-alias-file-diff-added-marker, var(--dsw-alias-state-success-primary));
-  --tm-added-bg: var(--dsw-alias-file-diff-added-bg, color-mix(in srgb, var(--tm-added) 12%, transparent));
-  --tm-removed: var(--dsw-alias-file-diff-deleted-marker, var(--dsw-alias-state-error-primary));
-  --tm-removed-bg: var(--dsw-alias-file-diff-deleted-bg, color-mix(in srgb, var(--tm-removed) 10%, transparent));
-  --tm-muted: var(--dsw-alias-label-secondary);
-  --tm-hover: var(--dsw-alias-interactive-bg-hover);
-  --tm-accent: var(--blue);
-  --tm-max-height: 320px;
-  margin: 0 12px; font-size: 14px;
-}
-/* Short drafts share a row with the review controls. A full paragraph gets the whole width. */
-[data-glossary] .tm-terms { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-[data-glossary] .tm-terms-text { min-width: 0; flex: 100 1 max-content; padding: 4px; }
-[data-glossary] .tm-terms-bar { gap: 4px; margin-top: 0; flex: 1 1 max-content; min-width: 0; }
-.term-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-inline-start: auto; }
-[data-glossary] button[data-action] { color: var(--tm-muted); height: auto; min-height: 28px; max-width: 100%; font-size: 12px; overflow-wrap: anywhere; }
-[data-glossary] ~ .tools { padding-top: 8px; min-height: 48px; }
-[data-glossary] button[data-action=glossary-apply]:enabled { color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); font-weight: 550; }
-[data-glossary] button[data-action=glossary-apply]:enabled:hover { background: color-mix(in srgb, var(--blue) 16%, transparent); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); animation: pulse 1.3s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }

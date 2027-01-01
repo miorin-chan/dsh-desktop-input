@@ -392,7 +392,7 @@ class Desktop:
                 self.hide()
             GLib.idle_add(self._check_focus, self.generation)
 
-        for key in ('paste', 'sample' if empty else 'merge', 'copy', 'ready', 'close'):
+        for key in (('paste', 'sample', 'copy', 'ready', 'close') if empty else ('paste', 'copy', 'ready', 'close')):
             if key in ('ready', 'close'):
                 menu.append(Gtk.SeparatorMenuItem())
             item = Gtk.MenuItem.new_with_label(params[key])

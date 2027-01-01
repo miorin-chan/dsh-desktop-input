@@ -70,7 +70,7 @@ import WebKit
             token = data["token"] as! Int
             if denied { reply(nil, "permission") } else { reply(true, nil) }
         case "stop": reply(Data(repeating: 0, count: 64).base64EncodedString(), nil)
-        case "menu": reply("merge", nil)
+        case "menu": reply("", nil)
         case "plan": reply(["revision": 1, "model": "spaced-acronyms", "automatic": automatic], nil)
         case "postProcess": reply(postProcess, nil)
         case "glossary":
@@ -83,9 +83,32 @@ import WebKit
         case "transcribe": pending = reply
         case "polish":
             let text = data["text"] as! String
-            guard text == transcript || text == "D S H" else { fail("Unexpected context sent to refinement") }
+            let selected = "请打开 D S H 的 A P I 文档"
+            guard text == transcript || text == "D S H" || text == selected else { fail("Unexpected context sent to refinement") }
             if delayPolish { delayed = reply; return }
-            reply(["status": "polished", "text": text.replacingOccurrences(of: "D S H", with: "DSH").replacingOccurrences(of: "A P I", with: "API")], nil)
+            let polished = text.replacingOccurrences(of: "D S H", with: "DSH").replacingOccurrences(of: "A P I", with: "API")
+            var outcome: [String: Any] = ["status": "polished", "text": polished]
+            if text == selected {
+                outcome["trace"] = [
+                    "original": text,
+                    "output": polished,
+                    "aborted": false,
+                    "steps": [[
+                        "nodeId": "acronyms",
+                        "morphismId": "spaced-acronyms",
+                        "status": "applied",
+                        "before": text,
+                        "after": polished,
+                        "patches": [
+                            ["start": 4, "end": 9, "to": "DSH"],
+                            ["start": 12, "end": 17, "to": "API"],
+                        ],
+                        "meta": [] as [Any],
+                        "durationMs": 1,
+                    ]],
+                ]
+            }
+            reply(outcome, nil)
         default: fail("Unexpected test operation")
         }
     }
@@ -419,7 +442,7 @@ import WebKit
             try await expect("area.value === '留稿' && !q('[data-action=insert]').disabled")
             try await act("set('📝 请打开 D S H 的 A P I 文档，再检查 U R L。'); area.setSelectionRange(3,area.value.indexOf('，'))")
             try await expect("q('[data-voice-action=selection]')")
-            try await act("click('more')")
+            try await act("click('selection')")
             try await expect("area.value === '📝 请打开 DSH 的 API 文档，再检查 U R L。' && q('[data-voice-edit]')")
             try await expect("document.querySelectorAll('[data-voice-edit]').length === 2")
             try await snapshot("edits")
@@ -693,7 +716,8 @@ import WebKit
             guard !input.active else { fail("Escape on empty draft after whitespace clear did not close panel") }
             input.open()
             try await act("typeText('打开 D S H 的 A P I。')")
-            try await act("click('more')")
+            try await expect("q('[data-voice-action=glossary]')?.getAttribute('aria-label')?.endsWith('· 2')")
+            try await act("q('[data-voice-action=glossary]').click()")
             try await expect("area.value === '打开 DSH 的 API。' && q('[data-voice-review]')")
             try await act("esc()")
             guard input.active else { fail("Escape exiting review closed panel") }
@@ -707,41 +731,38 @@ import WebKit
             guard input.active else { fail("Escape clearing restored draft closed panel") }
             try await act("esc()")
             guard !input.active else { fail("Final Escape on empty draft did not close panel") }
-            // Opening by mouse shows one comparison without a forced focus ring.
+            // Opening by mouse applies preselected casing immediately inside the shared overlay.
             delivered.removeAll()
             input.open()
             try await act("set('jujutsu')")
-            try await expect("q('[data-action=glossary]')?.textContent === '1'")
-            try await act("q('[data-action=glossary]').dispatchEvent(new MouseEvent('click', {bubbles:true,cancelable:true,detail:1}))")
-            try await expect("q('[data-glossary] .tm-terms-text button[data-term-start][aria-pressed=true]') && document.activeElement !== area && !q('[data-term-start]:focus')")
-            try await expect("q('[data-glossary]').textContent.match(/jujutsu/gi)?.join(' ') === 'jujutsu Jujutsu' && !q('[data-term-nav]')")
+            try await expect("q('[data-voice-action=glossary]')?.getAttribute('aria-label')?.endsWith('· 1')")
+            try await act("q('[data-voice-action=glossary]').dispatchEvent(new MouseEvent('click', {bubbles:true,cancelable:true,detail:1}))")
+            try await expect("area.value === 'Jujutsu' && q('[data-voice-review] [data-voice-edit][aria-pressed=true]')")
             try await snapshot("term-single")
-            try await act("enter()")
-            guard input.active && delivered.isEmpty else { fail("Enter in the editor sent a draft during term review") }
-            try await act("click('glossary-close')")
-            try await expect("!q('[data-glossary]') && area.value === 'jujutsu'")
-            // Keyboard activation toggles only the focused term. The entire batch is one WebKit edit.
+            try await act("q('[data-voice-review] [data-voice-edit]').click()")
+            try await expect("area.value === 'jujutsu' && q('[data-voice-review] [data-voice-edit][aria-pressed=false]')")
+            try await act("q('[data-voice-action=done]').click()")
+            try await expect("!q('[data-voice-review]') && area.value === 'jujutsu'")
+            // Optional aliases stay untouched until toggled in place; the batch is one WebKit edit.
             try await act("set('介绍米奥林和五亿全书。')")
-            try await expect("q('[data-action=glossary]')?.textContent === '2'")
-            try await act("click('glossary')")
-            try await expect("document.querySelectorAll('[data-term-start][aria-pressed=false]').length === 2 && document.activeElement === q('[data-term-start]')")
+            try await expect("q('[data-voice-action=glossary]')?.getAttribute('aria-label')?.endsWith('· 2')")
+            try await act("q('[data-voice-action=glossary]').click()")
+            try await expect("document.querySelectorAll('[data-voice-review] [data-voice-edit][aria-pressed=false]').length === 2 && area.value === '介绍米奥林和五亿全书。'")
+            try await act("q('[data-voice-review] [data-voice-edit]').focus()")
             try await act("enter({}, document.activeElement)")
             guard input.active && delivered.isEmpty else { fail("Enter on a term sent a draft to the destination") }
-            try await expect("q('[data-term-start]').getAttribute('aria-pressed') === 'true' && !q('[data-action=glossary-apply]').disabled")
+            try await expect("area.value === '介绍Miorin和五亿全书。'")
             try await snapshot("terms")
-            try await act("q('[data-term-start][aria-pressed=false]').click()")
-            try await expect("document.querySelectorAll('[data-term-start][aria-pressed=true]').length === 2 && area.value === '介绍米奥林和五亿全书。'")
-            try await act("click('glossary-apply')")
+            try await act("q('[data-voice-review] [data-voice-edit][aria-pressed=false]').click()")
             try await expect("area.value === '介绍Miorin和5e全书。'")
-            try await editShortcut("z")
-            try await expect("area.value === '介绍米奥林和五亿全书。'")
-            // A distant match must be visible without scrolling the host or changing the draft.
+            try await act("esc({}, document.activeElement)")
+            try await expect("!q('[data-voice-review]') && area.value === '介绍Miorin和5e全书。'")
             try await act("set('段落\\n'.repeat(36) + 'jujutsu')")
-            try await expect("q('[data-action=glossary]')?.textContent === '1'")
-            try await act("click('glossary')")
-            try await expect("q('.tm-terms-text')?.scrollTop > 0 && q('[data-term-start]').getBoundingClientRect().bottom <= q('.tm-terms-text').getBoundingClientRect().bottom + 1")
+            try await expect("q('[data-voice-action=glossary]')?.getAttribute('aria-label')?.endsWith('· 1')")
+            try await act("q('[data-voice-action=glossary]').click()")
+            try await expect("q('[data-voice-review]') && area.value.endsWith('Jujutsu')")
             try await act("esc({},document.activeElement)")
-            try await expect("!q('[data-glossary]') && document.activeElement === area && area.value.endsWith('jujutsu') && area.clientHeight >= 300")
+            try await expect("!q('[data-voice-review]') && document.activeElement === area && area.value.endsWith('Jujutsu') && area.clientHeight >= 300")
             input.hide()
             // Hidden controls: explained until insertion is allowed, blocks line breaks, then clears the posted draft
             // without a notice while Command+Z still restores it.

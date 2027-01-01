@@ -56,7 +56,7 @@ With the system requirements in place you can type and merge acronyms offline.
    Use the arrows to move a shortcut between groups.
 2. Type or paste into the editor. Shift+Enter adds a line break.
    Remove line breaks for single-line fields.
-   Open **+** to try a sample, merge acronyms or copy the draft.
+   Open **+** to try a sample or copy the draft.
 3. Press Enter, click the blue arrow or press the open shortcut again.
    Successful insertion closes the editor.
    While editing, press Esc to clear the draft and Esc again to close.
@@ -97,18 +97,13 @@ choose **Share globally** for its folder and confirm.
 You can then check several projects in one sentence without choosing a workspace in the editor.
 The destination app and your latest chat have no effect on which glossaries apply.
 
-With the base glossary on, type `check the project on github` and click **Term suggestions** in the toolbar.
-In the preview, click the highlighted term in the sentence to switch between `github` and `GitHub`.
-By default, the preview fixes capitalization, joins standard acronyms and leaves aliases as written.
-
-If there are several suggestions, use the arrow keys or the previous and next buttons to move between them.
-Moving the focus keeps your choices intact.
-Press Enter or Space to switch spellings, or Tab to reach the other controls.
-**Ignore once** skips this occurrence and moves to the next.
-Esc closes the preview and returns focus to the unchanged draft.
-
-Click **Apply selected** to update the draft.
-Ctrl+Z (Command+Z on Mac) undoes the whole batch.
+With the base glossary on, type `check the project on github` and click the proactive `A✓` button in the toolbar.
+The shared in-place overlay applies capitalization fixes and standard spaced acronyms right away,
+while leaving aliases as dashed-underlined original text until clicked.
+Hover or focus a marked word to see its alternate spelling and glossary source.
+Press Esc or click the checkmark to close the overlay and keep the displayed draft in the unified comparison ledger.
+Ctrl+Z (Command+Z on Mac) undoes the batch.
+Even without the glossary plugin installed, offline standard acronyms appear through the same `A✓` button.
 
 The editor checks the draft locally without sending it to the DSH host or a model.
 If the draft or glossary changes, or the editor cannot verify the glossary, it discards the old suggestions.

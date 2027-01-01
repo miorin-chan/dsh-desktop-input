@@ -352,7 +352,7 @@ enum TriggerRole: String {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let empty = params["empty"] as? Bool == true
-        for key in ["paste", empty ? "sample" : "merge", "copy", "ready", "close"] {
+        for key in (empty ? ["paste", "sample", "copy", "ready", "close"] : ["paste", "copy", "ready", "close"]) {
             if key == "ready" || key == "close" { menu.addItem(.separator()) }
             let entry = menu.addItem(withTitle: params[key] as? String ?? "", action: #selector(choose(_:)), keyEquivalent: "")
             entry.representedObject = key
