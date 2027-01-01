@@ -5,6 +5,7 @@ import { currentAutoDictate, currentLabels, currentLanguage, listen, mac, native
   voiceShortcut, type Destination, type Outcome } from './bridge.js'
 import { CaptureRow, Plus, Up, VoiceActivity, VoiceTrigger, useVoiceDictation } from './controls.js'
 import { useGlossary } from './glossary.js'
+import { INLINE_TERM_REVIEW_CSS } from '@miorin/text-morphisms/react'
 import { labelsFor, type Language } from './labels.js'
 import { localPlan } from './local.js'
 import css from './panel.css'
@@ -12,7 +13,7 @@ import css from './panel.css'
 // Mirrors the native single-line check, which has the final say.
 const lineBreak = /[\u0000-\u001f\u0085\u2028\u2029]/u
 
-document.head.appendChild(document.createElement('style')).textContent = css
+document.head.appendChild(document.createElement('style')).textContent = css + INLINE_TERM_REVIEW_CSS
 
 function Composer() {
   const editor = useRef<HTMLTextAreaElement>(null)
@@ -391,9 +392,9 @@ function Composer() {
   return <main ref={card} className={compact ? (hideEditor ? 'compact active' : 'compact') : state.phase} onMouseDown={event => {
     if (event.button === 0 && event.target instanceof Element && event.target.matches('main, .tools, .space, .capture, .wave, .wave line')) void native('drag')
   }}>
-    <div className="editor">
+    <div className={glossary.review ? 'editor reviewing' : 'editor'} aria-hidden={glossary.review ? true : undefined}>
       <textarea aria-label={t.draft} placeholder={t.placeholder} ref={editor} spellCheck={false} rows={1} readOnly={sending}
-        tabIndex={hideEditor ? -1 : undefined}
+        tabIndex={hideEditor || glossary.review ? -1 : undefined}
         autoCorrect="off" autoCapitalize="off" autoComplete="off" onInput={() => {
           openEpoch.current += 1
           if (!replacing.current) { setPendingClose(false); setDraft(read()); hint('') }

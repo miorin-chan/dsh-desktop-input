@@ -96,12 +96,14 @@ async function panel(t, answer) {
 
 const trigger = '[data-action=glossary]'
 const apply = '[data-action=glossary-apply]'
-const inputs = '[data-glossary] input[type=checkbox]'
+const term = '[data-glossary] .tm-terms-text button[data-term-start]'
+const ignore = '[data-action=glossary-ignore]'
 const glossary = { version: 'one', baseEnabled: true, rules: [
   { from: '米奥林', to: 'Miorin', source: 'global' },
   { from: '五亿全书', to: '5e全书', source: 'global' },
   { from: 'A P I 设计', to: '接口设计', source: 'global' },
   { from: 'github', to: 'GitHub', source: 'base' },
+  { from: 'jujutsu', to: 'Jujutsu', source: 'base' },
 ] }
 
 function terms(method, snapshot = glossary) {
@@ -109,7 +111,32 @@ function terms(method, snapshot = glossary) {
   if (method === 'glossaryVersion') return { value: snapshot?.version ?? null }
 }
 
-test('the panel checks aliases and protected acronyms locally and submits the checked rows as one editor edit', async t => {
+test('opening by mouse shows each spelling once without focusing the suggestion or the hidden editor', async t => {
+  const { bind, signal, edit, q, window } = await panel(t, ({ method }) => terms(method))
+  bind({})
+  signal('open')
+  const area = q('textarea')
+  edit('jujutsu')
+  await t.waitFor(() => assert.equal(q(trigger)?.textContent, '1'))
+  area.focus()
+  q(trigger).dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+  await t.waitFor(() => assert.ok(q(term)))
+  assert.ok(window.document.activeElement !== area && window.document.activeElement !== q(term))
+  assert.ok(!q('[data-glossary] input[type=checkbox]') && !q('[data-term-nav]'))
+  assert.deepEqual(q('[data-glossary]').textContent.match(/jujutsu/gi), ['jujutsu', 'Jujutsu'])
+  assert.equal(q(term).getAttribute('aria-label'), 'jujutsu → Jujutsu')
+  assert.equal(q(term).getAttribute('aria-pressed'), 'true')
+  assert.equal(q(apply).disabled, false)
+  q(term).click()
+  await t.waitFor(() => assert.equal(q(term).getAttribute('aria-pressed'), 'false'))
+  assert.equal(q(apply).disabled, true)
+  q('[data-action=glossary-close]').click()
+  await t.waitFor(() => assert.ok(!q('[data-glossary]')))
+  assert.equal(area.value, 'jujutsu')
+  assert.ok(window.document.activeElement === area)
+})
+
+test('the panel reviews aliases and protected acronyms inline and applies selected changes as one editor edit', async t => {
   const { bind, signal, edit, q, key, requests, window } = await panel(t, ({ method }) => terms(method))
   bind({})
   signal('open')
@@ -121,23 +148,44 @@ test('the panel checks aliases and protected acronyms locally and submits the ch
   area.setSelectionRange(draft.indexOf('五亿全书'), draft.indexOf('五亿全书') + 4)
   await t.waitFor(() => assert.equal(q(trigger)?.textContent, '6'))
   q(trigger).click()
-  await t.waitFor(() => assert.ok(q(inputs)))
-  const checks = () => [...window.document.querySelectorAll(inputs)]
-  assert.deepEqual(checks().map(input => input.checked), [false, false, false, false, true, true])
-  assert.deepEqual([...window.document.querySelectorAll('[data-glossary] bdi')].map(el => el.textContent),
-    ['米奥林', 'Miorin', '米奥林', 'Miorin', '五亿全书', '5e全书', 'A P I 设计', '接口设计', 'A P I', 'API', 'github', 'GitHub'])
-  assert.ok(window.document.activeElement === q(inputs))
-  assert.equal(key(q(inputs), 'ArrowDown'), false)
-  assert.ok(window.document.activeElement === checks()[1])
-  assert.equal(key(checks()[1], 'ArrowUp'), false)
-  assert.ok(window.document.activeElement === q(inputs))
-  assert.equal(key(q(inputs), 'Enter'), false)
+  await t.waitFor(() => assert.ok(q(term)))
+  const buttons = () => [...window.document.querySelectorAll(term)]
+  const choices = () => buttons().map(button => button.getAttribute('aria-pressed'))
+  const focused = index => t.waitFor(() => assert.ok(window.document.activeElement === buttons()[index]))
+  assert.deepEqual(choices(), ['false', 'false', 'false', 'false', 'true', 'true'])
+  assert.deepEqual(buttons().map(button => [...button.querySelectorAll('bdi')].map(el => el.textContent)), [
+    ['米奥林', 'Miorin'], ['米奥林', 'Miorin'], ['五亿全书', '5e全书'], ['A P I 设计', '接口设计'], ['A P I', 'API'], ['github', 'GitHub'],
+  ])
+  const preview = q('.tm-terms-text').cloneNode(true)
+  for (const button of preview.querySelectorAll('[data-term-start]')) button.replaceWith(button.querySelector('bdi').textContent)
+  assert.equal(preview.textContent, draft)
+  assert.equal(window.document.querySelectorAll(ignore).length, 1)
+  await focused(0)
+  for (const [arrow, index] of [['ArrowDown', 1], ['ArrowRight', 2], ['ArrowLeft', 1], ['ArrowUp', 0]]) {
+    assert.equal(key(window.document.activeElement, arrow), false)
+    await focused(index)
+  }
+  assert.equal(key(q(term), 'Enter'), false)
+  await t.waitFor(() => assert.equal(q(term).getAttribute('aria-pressed'), 'true'))
+  key(q(term), 'Enter', 'keydown', { isComposing: true })
+  q('[data-term-nav=next]').click()
+  await focused(1)
+  q('[data-term-nav=next]').click()
+  await focused(2)
+  assert.deepEqual(choices(), ['true', 'false', 'false', 'false', 'true', 'true'])
+  assert.equal(key(buttons()[2], ' '), false)
+  await t.waitFor(() => assert.equal(buttons()[2].getAttribute('aria-pressed'), 'true'))
+  key(buttons()[2], ' ', 'keydown', { repeat: true })
+  q('[data-term-nav=prev]').click()
+  await focused(1)
+  assert.deepEqual(choices(), ['true', 'false', 'true', 'false', 'true', 'true'])
   assert.equal(key(area, 'Enter'), false)
   key(area, 'Enter', 'keyup')
-  checks()[2].click()
-  window.document.querySelectorAll('[data-action=glossary-ignore]')[1].click()
+  q(ignore).click()
   await t.waitFor(() => assert.equal(q(trigger).textContent, '5'))
-  assert.deepEqual(checks().map(input => input.checked), [true, true, false, true, true])
+  await focused(1)
+  assert.equal(buttons()[1].getAttribute('aria-label'), '五亿全书 → 5e全书')
+  assert.deepEqual(choices(), ['true', 'true', 'false', 'true', 'true'])
   assert.equal(area.value, draft)
   q(apply).click()
   const expected = '打开Miorin，米奥林和5e全书。Miorin miorin，A P I 设计与 API，GitHub。'
@@ -159,28 +207,29 @@ test('ignoring one match follows that occurrence, but does not hide a longer rep
   edit('米奥林')
   await t.waitFor(() => assert.ok(q(trigger)))
   q(trigger).click()
-  await t.waitFor(() => assert.ok(q(inputs)))
-  q('[data-action=glossary-ignore]').click()
+  await t.waitFor(() => assert.ok(q(term)))
+  q(ignore).click()
   await t.waitFor(() => assert.ok(!q(trigger)))
   edit('github 和米奥林')
   await t.waitFor(() => assert.equal(q(trigger)?.textContent, '1'))
   edit('github 和米奥林插件')
   await t.waitFor(() => assert.equal(q(trigger)?.textContent, '2'))
   q(trigger).click()
-  await t.waitFor(() => assert.equal(q('.term-row:last-child input')?.getAttribute('aria-label'), '米奥林插件 → Miorin Plugin'))
+  const longer = `${term}[aria-label="米奥林插件 → Miorin Plugin"]`
+  await t.waitFor(() => assert.equal(q(longer)?.dataset.termStart, String('github 和'.length)))
 })
 
-test('a native menu command closes the term list and leaves Escape to passage review', async t => {
+test('a native menu command closes term review and leaves Escape to passage review', async t => {
   const { bind, signal, edit, q, key } = await panel(t, ({ method }) => method === 'menu' ? { value: 'merge' } : terms(method))
   bind({})
   signal('open')
   edit('米奥林和 A P I。')
   await t.waitFor(() => assert.ok(q(trigger)))
   q(trigger).click()
-  await t.waitFor(() => assert.ok(q(inputs)))
+  await t.waitFor(() => assert.ok(q(term)))
   q('[data-action=more]').click()
   await t.waitFor(() => assert.ok(q('[data-voice-review]')))
-  assert.ok(!q(trigger) && !q(inputs))
+  assert.ok(!q(trigger) && !q(term))
   assert.equal(key(q('textarea'), 'Escape'), false)
   await t.waitFor(() => assert.equal(q(trigger)?.textContent, '1'))
   assert.ok(!q('[data-voice-review]'))
@@ -209,10 +258,10 @@ test('IME owns the draft, rapid edits check one version, Escape dismisses only t
   assert.equal(count('glossary'), 1)
   assert.equal(count('glossaryVersion'), 1)
   q(trigger).click()
-  await t.waitFor(() => assert.ok(q(inputs)))
+  await t.waitFor(() => assert.ok(q(term)))
   assert.equal(count('glossaryVersion'), 2)
-  assert.equal(key(q(inputs), 'Escape'), false)
-  await t.waitFor(() => assert.ok(!q(inputs)))
+  assert.equal(key(q(term), 'Escape'), false)
+  await t.waitFor(() => assert.ok(!q(term)))
   assert.ok(window.document.activeElement === area)
   assert.equal(count('insert') + count('close'), 0)
   signal('hide')
@@ -238,23 +287,26 @@ test('late checks cannot replace a changed draft or apply an outdated rule set',
   edit('github')
   await t.waitFor(() => assert.ok(q(trigger)))
   q(trigger).click()
-  await t.waitFor(() => assert.ok(q(inputs)))
+  await t.waitFor(() => assert.ok(q(term)))
   delay = true
   q(apply).click()
   await t.waitFor(() => assert.equal(q(apply).disabled, true))
   delay = false
-  edit('github 有新内容')
+  edit('a') // Shorter than the stale match, even before the cleanup effect runs.
   await t.waitFor(() => assert.ok(requests.some(r => r.method === 'cancel')))
   late.resolve({ value: 'one' })
+  assert.equal(q('textarea').value, 'a')
+  assert.ok(!q(term))
+  edit('github 有新内容')
   await t.waitFor(() => assert.ok(q(trigger)))
-  assert.ok(!q(inputs))
+  assert.ok(!q(term))
   q(trigger).click()
-  await t.waitFor(() => assert.ok(q(inputs)))
+  await t.waitFor(() => assert.ok(q(term)))
   snapshot = { version: 'two', baseEnabled: false, rules: [] }
   q(apply).click()
   await t.waitFor(() => assert.ok(q('[data-notice=termsChanged]')))
   assert.equal(q('textarea').value, 'github 有新内容')
-  assert.ok(!q(trigger) && !q(inputs))
+  assert.ok(!q(trigger) && !q(term))
   assert.equal(q('.send').disabled, false)
 })
 

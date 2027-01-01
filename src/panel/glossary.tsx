@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { applyPatches } from '@miorin/text-morphisms/core'
+import { InlineTermReview } from '@miorin/text-morphisms/react'
 import { getGlossary, glossaryVersion } from './bridge.js'
 import type { Labels } from './labels.js'
 import { compileGlossary, moveIgnored, moveOffset, type Suggestion } from './terms.js'
@@ -24,16 +25,18 @@ export function useGlossary({ editor, draft, revision, session, paused, replaceD
   const previous = useRef<number>(undefined)
   const ignored = useRef<{ text: string; items: readonly Suggestion[] }>({ text: '', items: [] })
   const [items, show] = useState<Suggestion[]>([])
-  const [selected, select] = useState<Set<number>>()
+  const [preview, setPreview] = useState<{ text: string; selected: Set<number> }>()
+  // A synchronous edit can render before the layout effect clears the previous ranges.
+  const selected = preview?.text === draft ? preview.selected : undefined
   const [checking, setChecking] = useState(false)
   const [notice, notify] = useState<'termsChanged' | 'termsUnavailable'>()
-  const list = useRef<HTMLDivElement>(null)
+  const keyboardOpen = useRef(false)
   const expanded = !!selected || checking
 
   function close() {
     request.current?.abort()
     setChecking(false)
-    select(undefined)
+    setPreview(undefined)
     editor.current?.focus({ preventScroll: true })
   }
 
@@ -73,12 +76,15 @@ export function useGlossary({ editor, draft, revision, session, paused, replaceD
       if (stale()) return
       if (known && version === known.version) {
         if (intent === 'refresh') scan(known)
-        if (intent === 'open') select(new Set(items.filter(item => item.preselect !== false).map(item => item.start)))
+        if (intent === 'open') {
+          editor.current?.blur()
+          setPreview({ text: draft, selected: new Set(items.filter(item => item.preselect !== false).map(item => item.start)) })
+        }
         if (intent === 'apply') { apply(editor.current!); close() }
         return
       }
       if (intent !== 'refresh') {
-        select(undefined)
+        setPreview(undefined)
         setChecking(false)
         notify('termsChanged')
         editor.current?.focus({ preventScroll: true })
@@ -106,7 +112,7 @@ export function useGlossary({ editor, draft, revision, session, paused, replaceD
     previous.current = session
     const last = ignored.current
     ignored.current = { text: draft, items: moveIgnored(last.items, last.text, draft) }
-    select(undefined)
+    setPreview(undefined)
     setChecking(false)
     notify(undefined)
     const active = session !== undefined && !paused
@@ -119,68 +125,46 @@ export function useGlossary({ editor, draft, revision, session, paused, replaceD
     return () => { window.clearTimeout(timer.current); request.current?.abort() }
   }, [draft, session, paused])
 
-  useLayoutEffect(() => {
-    if (selected && !checking) list.current?.querySelector('input')?.focus({ preventScroll: true })
-  }, [!!selected, checking])
-
   function toggle(item: Suggestion, checked: boolean) {
     const next = new Set(selected)
     if (checked) next.add(item.start)
     else next.delete(item.start)
-    select(next)
+    setPreview({ text: draft, selected: next })
   }
 
-  function ignore(item: Suggestion, row: Element) {
+  function ignore(item: Suggestion) {
     ignored.current.items = [...ignored.current.items, item]
     toggle(item, false)
     show(items.filter(m => m !== item))
     if (items.length === 1) close()
-    else (row.nextElementSibling ?? row.previousElementSibling)?.querySelector('input')?.focus()
   }
 
   const title = `${t.terms} · ${items.length}`
   const trigger = items.length > 0 && <button type="button" className="terms" data-action="glossary"
     title={title} aria-label={title} aria-expanded={!!selected} aria-busy={checking} aria-controls={selected ? 'term-review' : undefined}
-    onMouseDown={e => e.preventDefault()} onClick={() => expanded ? close() : void check('open')}>
+    onMouseDown={e => e.preventDefault()} onClick={event => {
+      if (expanded) return close()
+      keyboardOpen.current = event.detail === 0
+      void check('open')
+    }}>
     {checking ? <i className="dot" aria-hidden="true" /> : <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M2 14 6.5 3 11 14M4 10h5M11 9l2.2 2.2L18 5.5M2 17h9" />
     </svg>}{items.length}
   </button>
   const review = selected && <section id="term-review" data-glossary="" aria-label={title} aria-busy={checking}>
-    <div className="term-list" ref={list}>
-      {items.map(item => <div className="term-row" key={item.start}>
-        <label>
-          <input type="checkbox" checked={selected.has(item.start)} disabled={checking}
-            aria-label={`${draft.slice(item.start, item.end)} → ${item.to}`} aria-describedby={`term-${item.start}`}
-            onChange={e => toggle(item, e.currentTarget.checked)} onKeyDown={event => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return
-              if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.click() }
-              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault()
-                const row = event.currentTarget.closest('.term-row')!
-                const next = event.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling
-                next?.querySelector('input')?.focus()
-              }
-            }} />
-          <span>
-            <bdi>{draft.slice(item.start, item.end)}</bdi> → <bdi>{item.to}</bdi>
-            <small id={`term-${item.start}`} dir="auto">
-              {Array.from(draft.slice(Math.max(0, item.start - 24), item.start)).slice(-12).join('')}
-              <b>{draft.slice(item.start, item.end)}</b>
-              {Array.from(draft.slice(item.end, item.end + 24)).slice(0, 12).join('')}
-            </small>
-          </span>
-        </label>
-        <button type="button" data-action="glossary-ignore" disabled={checking}
-          onClick={e => ignore(item, e.currentTarget.parentElement!)}>{t.ignoreTerm}</button>
-      </div>)}
-    </div>
-    <div className="term-actions">
-      <button type="button" data-action="glossary-close" onClick={close}>{t.close}</button>
-      <button type="button" data-action="glossary-apply" disabled={!selected.size || checking}
-        onClick={() => void check('apply')}>{t.applyTerms} · {selected.size}</button>
-    </div>
+    <InlineTermReview text={draft} items={items} disabled={checking} autoFocus={keyboardOpen.current}
+      previousLabel={t.previousTerm} nextLabel={t.nextTerm}
+      isSelected={item => selected.has(item.start)} onToggle={toggle}>
+      {item => <>
+        <button type="button" data-action="glossary-ignore" disabled={checking} onClick={() => ignore(item)}>{t.ignoreTerm}</button>
+        <div className="term-actions">
+          <button type="button" data-action="glossary-close" onClick={close}>{t.close}</button>
+          <button type="button" data-action="glossary-apply" disabled={!selected.size || checking}
+            onClick={() => void check('apply')}>{t.applyTerms} · {selected.size}</button>
+        </div>
+      </>}
+    </InlineTermReview>
   </section>
   return { trigger, review, expanded, close, notice }
 }

@@ -77,6 +77,7 @@ import WebKit
             reply(["version": "v1", "baseEnabled": true, "rules": [
                 ["from": "米奥林", "to": "Miorin", "source": "global"],
                 ["from": "五亿全书", "to": "5e全书", "source": "global"],
+                ["from": "jujutsu", "to": "Jujutsu", "source": "base"],
             ]], nil)
         case "glossaryVersion": reply("v1", nil)
         case "transcribe": pending = reply
@@ -334,8 +335,8 @@ import WebKit
             window.area = q('textarea')
             window.set = text => { area.value = text; area.dispatchEvent(new Event('input',{bubbles:true})); area.focus() }
             window.click = name => q(`[data-voice-action="${name}"],[data-action="${name}"]`).click()
-            window.key = (type,opts) => area.dispatchEvent(new KeyboardEvent(type, {key:'Enter',bubbles:true,cancelable:true,...opts}))
-            window.enter = opts => { key('keydown',opts); key('keyup',opts) }
+            window.key = (type,opts,target = area) => target.dispatchEvent(new KeyboardEvent(type, {key:'Enter',bubbles:true,cancelable:true,...opts}))
+            window.enter = (opts,target = area) => { key('keydown',opts,target); key('keyup',opts,target) }
             window.esc = (opts = {}, target = area) => target.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',code:'Escape',bubbles:true,cancelable:true,...opts}))
             window.typeText = text => { area.focus(); document.execCommand('insertText', false, text) }
             window.dictate = () => area.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyD',metaKey:true,shiftKey:true,bubbles:true,cancelable:true}))
@@ -448,7 +449,8 @@ import WebKit
             try await act("click('selection')")
             try await expect("area.value === '前DSH后' && q('[data-voice-edit]')")
             try await act("click('done'); set('测'.repeat(55) + '\\n第二行')")
-            try await expect("area.value.includes('\\n')")
+            // Wait for the native resize triggered by the two-line draft before taking a baseline.
+            try await expect("area.value.includes('\\n') && area.clientHeight >= 52 && innerHeight === q('main').offsetHeight")
             try await act("window.beforeRecord = { width: area.clientWidth, scrollHeight: area.scrollHeight, height: innerHeight, left: area.getBoundingClientRect().left, top: area.getBoundingClientRect().top }")
             try await act("click('start')")
             try await expect("q('.wave') && area.clientWidth === beforeRecord.width && area.scrollHeight === beforeRecord.scrollHeight && innerHeight === beforeRecord.height && area.getBoundingClientRect().left === beforeRecord.left && area.getBoundingClientRect().top === beforeRecord.top && !q('.elapsed')")
@@ -705,22 +707,41 @@ import WebKit
             guard input.active else { fail("Escape clearing restored draft closed panel") }
             try await act("esc()")
             guard !input.active else { fail("Final Escape on empty draft did not close panel") }
-            // Term review keeps Enter in the panel and adopts checked changes as one undoable edit.
+            // Opening by mouse shows one comparison without a forced focus ring.
             delivered.removeAll()
             input.open()
-            try await act("set('介绍米奥林和五亿全书。')")
-            try await expect("q('[data-action=glossary]')")
-            try await act("click('glossary')")
-            try await expect("document.querySelectorAll('[data-glossary] input[type=checkbox]').length === 2")
+            try await act("set('jujutsu')")
+            try await expect("q('[data-action=glossary]')?.textContent === '1'")
+            try await act("q('[data-action=glossary]').dispatchEvent(new MouseEvent('click', {bubbles:true,cancelable:true,detail:1}))")
+            try await expect("q('[data-glossary] .tm-terms-text button[data-term-start][aria-pressed=true]') && document.activeElement !== area && !q('[data-term-start]:focus')")
+            try await expect("q('[data-glossary]').textContent.match(/jujutsu/gi)?.join(' ') === 'jujutsu Jujutsu' && !q('[data-term-nav]')")
+            try await snapshot("term-single")
             try await act("enter()")
-            guard input.active && delivered.isEmpty else { fail("Term review sent a draft to the destination") }
-            try await act("document.querySelectorAll('[data-glossary] input').forEach(box => { if (!box.checked) box.click() })")
-            try await expect("!q('[data-action=glossary-apply]').disabled")
+            guard input.active && delivered.isEmpty else { fail("Enter in the editor sent a draft during term review") }
+            try await act("click('glossary-close')")
+            try await expect("!q('[data-glossary]') && area.value === 'jujutsu'")
+            // Keyboard activation toggles only the focused term. The entire batch is one WebKit edit.
+            try await act("set('介绍米奥林和五亿全书。')")
+            try await expect("q('[data-action=glossary]')?.textContent === '2'")
+            try await act("click('glossary')")
+            try await expect("document.querySelectorAll('[data-term-start][aria-pressed=false]').length === 2 && document.activeElement === q('[data-term-start]')")
+            try await act("enter({}, document.activeElement)")
+            guard input.active && delivered.isEmpty else { fail("Enter on a term sent a draft to the destination") }
+            try await expect("q('[data-term-start]').getAttribute('aria-pressed') === 'true' && !q('[data-action=glossary-apply]').disabled")
             try await snapshot("terms")
+            try await act("q('[data-term-start][aria-pressed=false]').click()")
+            try await expect("document.querySelectorAll('[data-term-start][aria-pressed=true]').length === 2 && area.value === '介绍米奥林和五亿全书。'")
             try await act("click('glossary-apply')")
             try await expect("area.value === '介绍Miorin和5e全书。'")
             try await editShortcut("z")
             try await expect("area.value === '介绍米奥林和五亿全书。'")
+            // A distant match must be visible without scrolling the host or changing the draft.
+            try await act("set('段落\\n'.repeat(36) + 'jujutsu')")
+            try await expect("q('[data-action=glossary]')?.textContent === '1'")
+            try await act("click('glossary')")
+            try await expect("q('.tm-terms-text')?.scrollTop > 0 && q('[data-term-start]').getBoundingClientRect().bottom <= q('.tm-terms-text').getBoundingClientRect().bottom + 1")
+            try await act("esc({},document.activeElement)")
+            try await expect("!q('[data-glossary]') && document.activeElement === area && area.value.endsWith('jujutsu') && area.clientHeight >= 300")
             input.hide()
             // Hidden controls: explained until insertion is allowed, blocks line breaks, then clears the posted draft
             // without a notice while Command+Z still restores it.

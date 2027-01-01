@@ -87,7 +87,7 @@ test('resolveLanguage honors explicit DSH preference over OS fallback and maps u
 test('term controls and the correction step have localized labels without unresolved placeholders', () => {
   for (const language of ['en', 'zh', 'ja', 'de', 'es', 'fr', 'pt', 'ru'] as const) {
     const labels = labelsFor(language)
-    for (const key of ['terms', 'applyTerms', 'ignoreTerm', 'termsChanged', 'termsUnavailable',
+    for (const key of ['terms', 'applyTerms', 'ignoreTerm', 'previousTerm', 'nextTerm', 'termsChanged', 'termsUnavailable',
       'corrections', 'correctionsTimeout', 'correctionsFailed', 'numerals'] as const) {
       const label = labels[key]
       assert.ok(label.trim(), `${language}.${key}`)
