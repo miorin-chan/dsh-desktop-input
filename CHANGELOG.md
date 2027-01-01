@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8 — 2027-01-01
+
+Align the release target and Cordis test harness with the current release train.
+All three native components remain unchanged (macOS and Linux at 0.1.0, Windows at 0.1.1).
+
 ## 0.1.7 — 2026-12-30
 
 Windows component 0.1.1 recognizes Unicode Rich Edit controls and uses Windows UI Automation
