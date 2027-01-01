@@ -81,13 +81,15 @@ Weston 在上屏后可能需再点一下原输入框。
 一句话里可以同时检查多个项目的名称，无需在浮窗中选择工作区。
 切换应用或打开其他会话也不会改变词库范围。
 
-开启基础词库后，试着输入 `github`。点工具栏的「术语建议」计数，结合上下文核对 `github → GitHub`。
-大小写调整和标准缩写合并默认勾选，别名由你逐项勾选。
-点 **应用所选** 一次修改勾选的地方，也可以对某一处点 **忽略本次**。
-用 Ctrl+Z（Mac 上用 Command+Z）可一次撤销整批改动。
+开启基础词库后，输入「检查 github 上的项目」，点工具栏的 **术语建议**。
+点击预览中高亮的词，可在原句里切换 `github` 和 `GitHub`。
+预览默认调整大小写、合并标准缩写，别名保留原写法。
 
-用 ↑ 和 ↓ 在复选框之间移动，按 Enter 或空格切换勾选，按 Tab 移到按钮。
-按 Esc 收起建议，焦点回到草稿。
+有多处建议时，用方向键或导航按钮逐处查看，不会改变选择。
+按 Enter 或空格切换写法，按 Tab 移到其他按钮。点 **忽略本次** 跳过这一处并移到下一处。
+按 Esc 关闭预览，焦点回到草稿，原文不变。
+
+点 **应用所选** 才会修改草稿。用 Ctrl+Z（Mac 上用 Command+Z）可一次撤销整批改动。
 
 浮窗在本地校对，不把草稿发给 DSH 后台或模型。
 草稿已修改、词库已更新或无法复核时，旧建议不会改动原文。
@@ -124,6 +126,10 @@ Weston 在上屏后可能需再点一下原输入框。
 
 准备 Node.js 24、pnpm 11 及本机工具链。
 Windows 使用 Go 1.22 或更新版本，Linux 使用 Python 3.9 或更新版本，Mac 使用 Swift 6。
+当前源码使用尚未发布的 `@miorin/text-morphisms` 组件。
+先在插件目录运行 `pnpm --dir ../../packages/text-morphisms install --frozen-lockfile` 构建共享包。
+打包后的插件已包含该组件。
+
 在本目录执行 `pnpm install --frozen-lockfile`、`npm test` 和 `npm run check`。
 `npm run pack:platform` 在 `bin/delivery-*/` 生成主包、本机组件和可链接的 `desktop-input` 目录。
 完整交付和桌面验收见[项目文档](docs/README.md)。

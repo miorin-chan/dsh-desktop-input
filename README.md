@@ -97,15 +97,18 @@ choose **Share globally** for its folder and confirm.
 You can then check several projects in one sentence without choosing a workspace in the editor.
 The destination app and your latest chat have no effect on which glossaries apply.
 
-With the base glossary on, type `github`.
-Click the **Term suggestions** count in the toolbar to see `github → GitHub` in context.
-Capitalization fixes and standard acronym merges are preselected.
-Choose aliases individually.
-Click **Apply selected** to apply the checked changes or **Ignore once** to skip one occurrence.
-Ctrl+Z (Command+Z on Mac) undoes a batch in one step.
+With the base glossary on, type `check the project on github` and click **Term suggestions** in the toolbar.
+In the preview, click the highlighted term in the sentence to switch between `github` and `GitHub`.
+By default, the preview fixes capitalization, joins standard acronyms and leaves aliases as written.
 
-Use ↑ and ↓ to move between checkboxes, Enter or Space to toggle one, and Tab to reach the buttons.
-Esc closes the suggestions and returns focus to the draft.
+If there are several suggestions, use the arrow keys or the previous and next buttons to move between them.
+Moving the focus keeps your choices intact.
+Press Enter or Space to switch spellings, or Tab to reach the other controls.
+**Ignore once** skips this occurrence and moves to the next.
+Esc closes the preview and returns focus to the unchanged draft.
+
+Click **Apply selected** to update the draft.
+Ctrl+Z (Command+Z on Mac) undoes the whole batch.
 
 The editor checks the draft locally without sending it to the DSH host or a model.
 If the draft or glossary changes, or the editor cannot verify the glossary, it discards the old suggestions.
@@ -150,6 +153,10 @@ Reviewing terms and applying personal corrections require no model.
 
 Use Node.js 24, pnpm 11 and the local toolchain.
 Windows uses Go 1.22 or later, Linux uses Python 3.9 or later and Mac uses Swift 6.
+This source checkout uses the unreleased `@miorin/text-morphisms` component.
+Build it first with `pnpm --dir ../../packages/text-morphisms install --frozen-lockfile`.
+The packaged plugin includes the component.
+
 Run `pnpm install --frozen-lockfile`, `npm test` and `npm run check` in this directory.
 `npm run pack:platform` generates the main package, the local component
 and a linkable `desktop-input` directory under `bin/delivery-*/`.
