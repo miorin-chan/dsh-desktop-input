@@ -60,7 +60,8 @@ test('the desktop bridge combines global suggestions and independently authorize
   async function load(desktop, active = grants) {
     await mounted?.dispose()
     const sharing = { version: 1, grants: active, isolated: [], external: [], pending: [], ...(desktop && { desktop }) }
-    mounted = await ctx.plugin(terms, { baseEnabled: false, sharing })
+    mounted = ctx.plugin(terms, { baseEnabled: false, sharing })
+    await mounted
   }
   await load()
   const services = createServices(ctx)
