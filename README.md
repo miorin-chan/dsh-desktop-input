@@ -152,7 +152,7 @@ This source checkout uses the unreleased `@miorin/text-morphisms` component.
 Build it first with `pnpm --dir ../../packages/text-morphisms install --frozen-lockfile`.
 The packaged plugin includes the component.
 
-Run `pnpm install --frozen-lockfile`, `npm test` and `npm run check` in this directory.
-`npm run pack:platform` generates the main package, the local component
+Run `pnpm install --frozen-lockfile`, `pnpm test` and `pnpm run check` in this directory.
+`pnpm run pack:platform` generates the main package, the local component
 and a linkable `desktop-input` directory under `bin/delivery-*/`.
 See [project documentation](docs/README.md) for packaging and desktop checks.

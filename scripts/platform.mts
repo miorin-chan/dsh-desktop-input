@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { access, constants, cp, glob, mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { targetFor, targets, type Target } from '../platforms/targets.mjs'
 
@@ -25,7 +25,7 @@ const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
 async function ensureFresh(executable: string, sources: string[]) {
   const built = await stat(executable)
   for (const source of sources) {
-    if ((await stat(source)).mtimeMs > built.mtimeMs) throw Error('Stale native helper. Run npm run build.')
+    if ((await stat(source)).mtimeMs > built.mtimeMs) throw Error('Stale native helper. Run pnpm run build.')
   }
 }
 
@@ -122,8 +122,13 @@ async function stage(packages: Awaited<ReturnType<typeof buildPlatform>>[]) {
     // Both staged manifests omit scripts. pnpm pack rejects npm's --ignore-scripts flag.
     const args = ['pack', '--pack-destination', delivery]
     const cli = process.env.npm_execpath
-    if (cli) execFileSync(process.execPath, [cli, ...args], { cwd, stdio: 'inherit' })
-    else execFileSync('npm', args, { cwd, stdio: 'inherit' })
+    if (cli && isAbsolute(cli) && /^pnpm\.[cm]?js$/i.test(basename(cli))) {
+      execFileSync(process.execPath, [cli, ...args], { cwd, stdio: 'inherit' })
+    } else if (process.platform === 'win32') {
+      throw Error('On Windows, invoke pack:platform through pnpm run so npm_execpath points to pnpm.')
+    } else {
+      execFileSync('pnpm', args, { cwd, stdio: 'inherit' })
+    }
   }
   for (const { target, output, files } of packages) {
     const offline = packages.length === 1 ? main : join(delivery, target.id, 'desktop-input')

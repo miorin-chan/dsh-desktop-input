@@ -26,6 +26,6 @@ if __name__ == '__main__':
     content = bundle()
     if args.check:
         if content != args.path.read_bytes():
-            raise SystemExit('Stale Linux helper. Run npm run build.')
+            raise SystemExit('Stale Linux helper. Run pnpm run build.')
     else:
         args.path.write_bytes(content)

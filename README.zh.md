@@ -125,6 +125,6 @@ Windows 使用 Go 1.22 或更新版本，Linux 使用 Python 3.9 或更新版本
 先在插件目录运行 `pnpm --dir ../../packages/text-morphisms install --frozen-lockfile` 构建共享包。
 打包后的插件已包含该组件。
 
-在本目录执行 `pnpm install --frozen-lockfile`、`npm test` 和 `npm run check`。
-`npm run pack:platform` 在 `bin/delivery-*/` 生成主包、本机组件和可链接的 `desktop-input` 目录。
+在本目录执行 `pnpm install --frozen-lockfile`、`pnpm test` 和 `pnpm run check`。
+`pnpm run pack:platform` 在 `bin/delivery-*/` 生成主包、本机组件和可链接的 `desktop-input` 目录。
 完整交付和桌面验收见[项目文档](docs/README.md)。

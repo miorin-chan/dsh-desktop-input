@@ -115,8 +115,8 @@ jobs:
           package-manager-cache: false
       - run: test "$(uname -m)" = arm64 && swiftc --version
       - run: pnpm install --frozen-lockfile
-      - run: npm run check
-      - run: npm run pack:platform
+      - run: pnpm run check
+      - run: pnpm run pack:platform
       - run: |
           mkdir dist
           cp bin/delivery-*/miorin-dsh-desktop-input-darwin-arm64-*.tgz dist/
@@ -147,7 +147,7 @@ jobs:
           go-version: stable
           cache-dependency-path: native/windows/go.sum
       - run: pnpm install --frozen-lockfile
-      - run: npm run check
+      - run: pnpm run check
       - run: go test -race ./...
         working-directory: native/windows
       - name: Build and pack consumer, Windows and Linux packages
@@ -204,7 +204,7 @@ jobs:
         shell: bash
         run: |
           node -e "require('node:assert/strict').equal(process.arch, 'x64')"
-          npm run pack:platform
+          pnpm run pack:platform
           node scripts/platform.mjs --check
           node platforms/smoke.mts .
       - name: Archive the native Windows build
@@ -263,7 +263,7 @@ jobs:
       - name: Build and check on Ubuntu x64
         run: |
           node -e "require('node:assert/strict').equal(process.arch, 'x64')"
-          npm run pack:platform
+          pnpm run pack:platform
           node scripts/platform.mjs --check
           node --test test/platform.test.mts
       - name: Archive the native Linux build

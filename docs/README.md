@@ -38,11 +38,11 @@ Linux 使用纯 Python zipapp，两个架构共用一份程序，由系统提供
 按[开发验证](../README.zh.md#开发验证)安装依赖。
 工作区的 pnpm 覆盖规则把平台包链接到各自的 `bin/<平台包后缀>/`。
 首次安装时目标目录可能还不存在，`prepare` 构建后会验证链接。
-`npm run build` 生成本机程序。Mac 检查 arm64 和本地签名，Windows 检查 PE 架构与 GUI 子系统，Linux 校验归档内容。
-`npm run pack:platform` 在独立的 `bin/delivery-*/` 目录中打包，去除开发依赖和脚本。
-在 Apple 芯片的 Mac 上备好 Swift 6、Go 1.22 及以上和 Python 3.9 及以上，执行 `npm run pack:all` 生成四份 npm 包。
+`pnpm run build` 生成本机程序。Mac 检查 arm64 和本地签名，Windows 检查 PE 架构与 GUI 子系统，Linux 校验归档内容。
+`pnpm run pack:platform` 在独立的 `bin/delivery-*/` 目录中打包，去除开发依赖和脚本。
+在 Apple 芯片的 Mac 上备好 Swift 6、Go 1.22 及以上和 Python 3.9 及以上，执行 `pnpm run pack:all` 生成四份 npm 包。
 `node scripts/platform.mjs --all --check` 复查三个组件。
-直接在源码根目录执行 `npm pack` 仅用于清点文件，仍会保留开发清单。
+直接在源码根目录执行 `pnpm pack` 仅用于清点文件，仍会保留开发清单。
 离线链接所选目标的 `desktop-input/`，复制时保留预装的 `node_modules` 和执行权限。
 单个主包压缩包不含原生程序。开发链接、离线目录和常规安装共用以下解析过程。
 
@@ -312,7 +312,7 @@ Host 通过 `GET /api/dictation-refine/plan` 读取启用步骤和个人听写�
 
 ## 验证范围
 
-`npm test` 在一次性目录用 DSH Loader 加载插件真实补丁，验证 Web 和桌面分支、
+`pnpm test` 在一次性目录用 DSH Loader 加载插件真实补丁，验证 Web 和桌面分支、
 进程启停、管道取消、识别器变化与润色请求边界。
 同级目录中已有构建好的听写润色插件时，浮窗测试自动联测两个插件。
 单独检出时，运行 `DICTATION_REFINE_DIR=/path/to/dsh-dictation-refine node --test test/panel.test.mts` 可强制联测。

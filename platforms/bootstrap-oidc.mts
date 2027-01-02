@@ -19,6 +19,12 @@ const packages = requested.size ? targets.filter(t => requested.has(t.id)).map(t
   : [...targets.map(t => t.package), pkg.name as string]
 if (!dry && !process.stdin.isTTY) throw Error('Run in a foreground terminal for npm 2FA')
 
+function pnpm(args: string[], cwd?: string) {
+  const command = [...args, '--registry', registry]
+  if (dry) console.log('pnpm', ...command)
+  else execFileSync('pnpm', command, { cwd, stdio: 'inherit' })
+}
+
 function npm(args: string[], cwd?: string) {
   const command = ['--yes', 'npm@12.2.3', ...args, '--registry', registry]
   if (dry) console.log('npx', ...command)
@@ -36,7 +42,7 @@ for (const name of packages) {
   try {
     console.log(`Stage ${name}`)
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name, version: '0.0.1-bootstrap.0', license: 'MIT' }))
-    npm(['stage', 'publish', '--access', 'public', '--tag', 'stage'], cwd)
+    pnpm(['stage', 'publish', '--access', 'public', '--tag', 'stage'], cwd)
   } finally {
     if (dirname(cwd) === base && realpathSync(cwd) === cwd) rmSync(cwd, { recursive: true })
   }
